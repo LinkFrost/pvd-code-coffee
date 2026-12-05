@@ -23,6 +23,8 @@ const conn =
     database: env.SINGLESTORE_DB_NAME,
     ssl: {},
     maxIdle: 0,
+    supportBigNumbers: true,
+    bigNumberStrings: true,
   });
 
 if (env.NODE_ENV !== "production") globalForDb.conn = conn;

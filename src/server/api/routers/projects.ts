@@ -267,7 +267,7 @@ export const projectsRouter = createTRPCRouter({
 
       try {
         await db.insert(projects_table).values({
-          user_id: BigInt(foundUser.id),
+          user_id: foundUser.id,
           github_id: input.github_id,
           github_url: input.github_url,
           project_url: input.project_url ? input.project_url.trim() : null,
@@ -389,7 +389,7 @@ export const projectsRouter = createTRPCRouter({
           .where(
             and(
               eq(projects_table.id, input.projectId),
-              eq(projects_table.user_id, BigInt(foundUser.id)),
+              eq(projects_table.user_id, foundUser.id),
             ),
           );
       } catch (error: unknown) {

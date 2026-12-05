@@ -203,7 +203,7 @@ export const newsRouter = createTRPCRouter({
     const whereClause =
       ctx.role === "admin"
         ? sql`TRUE`
-        : eq(news_posts_table.user_id, BigInt(user.id));
+        : eq(news_posts_table.user_id, user.id);
 
     const rows = await db
       .select({
@@ -239,7 +239,7 @@ export const newsRouter = createTRPCRouter({
           ? eq(news_posts_table.id, input.postId)
           : and(
               eq(news_posts_table.id, input.postId),
-              eq(news_posts_table.user_id, BigInt(user.id)),
+              eq(news_posts_table.user_id, user.id),
             );
 
       const rows = await db
@@ -291,7 +291,7 @@ export const newsRouter = createTRPCRouter({
       }
 
       await db.insert(news_posts_table).values({
-        user_id: BigInt(user.id),
+        user_id: user.id,
         title: input.title,
         category: input.category,
         short_description: input.short_description,
@@ -318,7 +318,7 @@ export const newsRouter = createTRPCRouter({
           ? eq(news_posts_table.id, input.postId)
           : and(
               eq(news_posts_table.id, input.postId),
-              eq(news_posts_table.user_id, BigInt(user.id)),
+              eq(news_posts_table.user_id, user.id),
             );
 
       const existingRows = await db
@@ -365,7 +365,7 @@ export const newsRouter = createTRPCRouter({
           ? eq(news_posts_table.id, input.postId)
           : and(
               eq(news_posts_table.id, input.postId),
-              eq(news_posts_table.user_id, BigInt(user.id)),
+              eq(news_posts_table.user_id, user.id),
             );
 
       const existingRows = await db

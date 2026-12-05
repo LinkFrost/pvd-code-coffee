@@ -21,7 +21,7 @@ export const createTable = singlestoreTableCreator(
 export const users_table = createTable(
   "users",
   {
-    id: int("id").primaryKey().autoincrement(),
+    id: bigint("id", { mode: "bigint" }).primaryKey().autoincrement(),
     clerk_id: text(),
     first_name: text(),
     last_name: text(),
