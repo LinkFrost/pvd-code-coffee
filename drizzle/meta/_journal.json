@@ -29,6 +29,13 @@
       "when": 1796494825873,
       "tag": "0003_freezing_polaris",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "1",
+      "when": 1796776207991,
+      "tag": "0004_nostalgic_war_machine",
+      "breakpoints": true
     }
   ]
 }

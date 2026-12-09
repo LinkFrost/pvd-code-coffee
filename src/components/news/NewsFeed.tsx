@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ListFilter, X } from "lucide-react";
+import { ListFilter, SearchIcon, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { NewsPostCard } from "~/components/news/NewsPostCard";
@@ -149,6 +149,7 @@ export function NewsFeed() {
             className="shrink-0"
             onClick={applySearch}
           >
+            <SearchIcon className="size-4" />
             Search
           </Button>
         </div>

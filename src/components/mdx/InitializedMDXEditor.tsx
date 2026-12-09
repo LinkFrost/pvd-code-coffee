@@ -43,7 +43,6 @@ export default function InitializedMDXEditor({
 }: { editorRef: ForwardedRef<MDXEditorMethods> | null } & MDXEditorProps) {
   return (
     <MDXEditor
-      className="mdxeditor-root-contenteditable"
       plugins={[
         headingsPlugin(),
         listsPlugin(),
@@ -76,11 +75,6 @@ export default function InitializedMDXEditor({
         linkDialogPlugin(),
         imagePlugin(),
         tablePlugin(),
-        thematicBreakPlugin(),
-        markdownShortcutPlugin(),
-        listsPlugin(),
-        quotePlugin(),
-        headingsPlugin(),
         diffSourcePlugin({
           viewMode: "rich-text",
         }),

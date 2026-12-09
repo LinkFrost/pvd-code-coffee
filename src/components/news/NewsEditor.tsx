@@ -1,10 +1,11 @@
 "use client";
 
 import type { MDXEditorMethods } from "@mdxeditor/editor";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { ForwardRefEditor } from "../mdx/ForwardRedEditor";
+import { NewsPostContent } from "./NewsPostContent";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
@@ -46,6 +47,7 @@ export function NewsEditor({ post }: NewsEditorProps) {
   const utils = api.useUtils();
 
   const editorRef = useRef<MDXEditorMethods>(null);
+  const previewId = useId();
 
   const [title, setTitle] = useState(post?.title ?? "");
   const [category, setCategory] = useState<NewsPostCategory>(
@@ -55,6 +57,7 @@ export function NewsEditor({ post }: NewsEditorProps) {
     post?.short_description ?? "",
   );
   const [content, setContent] = useState(post?.content ?? "");
+  const [previewContent, setPreviewContent] = useState<string | null>(null);
   const [titleStatus, setTitleStatus] = useState<TitleStatus>("idle");
   const [message, setMessage] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string[]>>({});
@@ -66,17 +69,21 @@ export function NewsEditor({ post }: NewsEditorProps) {
   const isSaving = createPost.isPending || updatePost.isPending;
   const isDeleting = deletePost.isPending;
   const isWorking = isSaving || isDeleting;
+  const isPreviewing = previewContent !== null;
   const isComplete = newsPostContentSchema.safeParse({
     title,
     category,
     short_description: shortDescription,
-    content,
+    content: previewContent ?? content,
   }).success;
   const isSubmitDisabled =
     isWorking ||
     !isComplete ||
     titleStatus === "checking" ||
     titleStatus === "taken";
+
+  const readContent = () =>
+    previewContent ?? editorRef.current?.getMarkdown() ?? content;
 
   const checkTitleAvailability = async () => {
     const trimmedTitle = title.trim();
@@ -107,12 +114,11 @@ export function NewsEditor({ post }: NewsEditorProps) {
     setMessage(null);
     setErrors({});
 
-    const latestContent = editorRef.current?.getMarkdown() ?? content;
     const parsed = newsPostContentSchema.safeParse({
       title,
       category,
       short_description: shortDescription,
-      content: latestContent,
+      content: readContent(),
     });
 
     if (!parsed.success) {
@@ -141,7 +147,8 @@ export function NewsEditor({ post }: NewsEditorProps) {
       }
 
       await Promise.all([
-        utils.news.getManageablePosts.invalidate(),
+        utils.news.getManageablePosts.invalidate({ scope: "mine" }),
+        utils.news.getManageablePosts.invalidate({ scope: "others" }),
         utils.news.getPublishedPosts.invalidate(),
         post
           ? utils.news.getPostForEditing.invalidate({ postId: post.id })
@@ -159,6 +166,7 @@ export function NewsEditor({ post }: NewsEditorProps) {
         setCategory("News");
         setShortDescription("");
         setContent("");
+        setPreviewContent(null);
         setTitleStatus("idle");
         editorRef.current?.setMarkdown("");
       }
@@ -186,7 +194,8 @@ export function NewsEditor({ post }: NewsEditorProps) {
     try {
       await deletePost.mutateAsync({ postId: post.id });
       await Promise.all([
-        utils.news.getManageablePosts.invalidate(),
+        utils.news.getManageablePosts.invalidate({ scope: "mine" }),
+        utils.news.getManageablePosts.invalidate({ scope: "others" }),
         utils.news.getPublishedPosts.invalidate(),
       ]);
 
@@ -202,8 +211,8 @@ export function NewsEditor({ post }: NewsEditorProps) {
   };
 
   return (
-    <div className="rounded-xl border border-neutral-200 bg-white p-6 shadow-sm">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+    <div className="rounded-xl border border-neutral-200 bg-white shadow-sm">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 px-6 pt-6">
         <h2 className="font-din text-2xl font-semibold">
           {post ? "Edit Post" : "Create a New Post"}
         </h2>
@@ -215,7 +224,7 @@ export function NewsEditor({ post }: NewsEditorProps) {
         )}
       </div>
 
-      <FieldGroup>
+      <FieldGroup className="px-6">
         <Field data-invalid={Boolean(errors.title)}>
           <FieldLabel htmlFor="news-title">Title</FieldLabel>
 
@@ -298,19 +307,52 @@ export function NewsEditor({ post }: NewsEditorProps) {
             }))}
           />
         </Field>
+      </FieldGroup>
 
-        <Field data-invalid={Boolean(errors.content)}>
+      <Field className="mt-7" data-invalid={Boolean(errors.content)}>
+        <div className="flex items-center justify-between gap-3 px-6">
           <FieldLabel>Post content</FieldLabel>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-controls={previewId}
+            aria-expanded={isPreviewing}
+            onClick={() =>
+              setPreviewContent(isPreviewing ? null : readContent().trim())
+            }
+          >
+            {isPreviewing ? "Back to editing" : "Preview article body"}
+          </Button>
+        </div>
 
-          <div className="min-h-96 overflow-hidden rounded-md border border-neutral-200">
-            <ForwardRefEditor
-              ref={editorRef}
-              markdown={post?.content ?? ""}
-              onChange={setContent}
-              readOnly={isWorking}
-            />
-          </div>
+        <div
+          hidden={isPreviewing}
+          className="min-h-96 overflow-hidden border-y border-neutral-200"
+        >
+          <ForwardRefEditor
+            ref={editorRef}
+            markdown={post?.content ?? ""}
+            contentEditableClassName="news-article-content"
+            onChange={setContent}
+            readOnly={isWorking}
+          />
+        </div>
+        <div
+          id={previewId}
+          hidden={!isPreviewing}
+          className="min-h-96 border-y border-neutral-200"
+        >
+          {previewContent === "" ? (
+            <p className="p-4 text-sm text-neutral-500">
+              Add post content to preview it here.
+            </p>
+          ) : previewContent !== null ? (
+            <NewsPostContent content={previewContent} />
+          ) : null}
+        </div>
 
+        <div className="px-6">
           <FieldDescription>
             Write and format the post using Markdown. Press Shift+Enter to add a
             line break without starting a new paragraph.
@@ -319,16 +361,16 @@ export function NewsEditor({ post }: NewsEditorProps) {
           <FieldError
             errors={errors.content?.map((error) => ({ message: error }))}
           />
-        </Field>
-      </FieldGroup>
+        </div>
+      </Field>
 
       {message && (
-        <p className="mt-6 text-sm text-neutral-700" role="status">
+        <p className="mt-6 px-6 text-sm text-neutral-700" role="status">
           {message}
         </p>
       )}
 
-      <div className="mt-6 flex flex-wrap justify-end gap-3">
+      <div className="mt-6 flex flex-wrap justify-end gap-3 px-6 pb-6">
         {post && (
           <Button
             type="button"

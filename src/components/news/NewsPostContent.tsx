@@ -1,11 +1,32 @@
-import Markdown from "react-markdown";
+import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { markdownComponents } from "~/utils/markdownUtils";
+
+import { rehypeNewsFormatting } from "./rehypeNewsFormatting";
+import "./NewsArticleContent.css";
+
+const components: Components = {
+  a: ({ node: _node, href, ...props }) => {
+    const opensNewTab = href && !href.startsWith("#");
+
+    return (
+      <a
+        {...props}
+        href={href}
+        target={opensNewTab ? "_blank" : undefined}
+        rel={opensNewTab ? "noopener noreferrer" : undefined}
+      />
+    );
+  },
+};
 
 export function NewsPostContent({ content }: { content: string }) {
   return (
-    <div className="flex max-w-none flex-col gap-4 text-neutral-800 [&_a]:text-blue-700 [&_a]:underline [&_blockquote]:border-l-4 [&_blockquote]:border-neutral-300 [&_blockquote]:pl-4 [&_code]:rounded [&_code]:bg-neutral-100 [&_code]:px-1 [&_ol]:list-decimal [&_ol]:pl-6 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-neutral-100 [&_pre]:p-4 [&_ul]:list-disc [&_ul]:pl-6">
-      <Markdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+    <div className="news-article-content">
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        rehypePlugins={[rehypeNewsFormatting]}
+        components={components}
+      >
         {content}
       </Markdown>
     </div>

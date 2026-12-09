@@ -123,7 +123,7 @@ export default async function NewsPostPage(props: {
 
       <section className="bg-gray-100">
         <div className="responsiveContainer py-4">
-          <div className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm">
+          <div className="rounded-xl border border-neutral-200 bg-white shadow-sm">
             <NewsPostContent content={post.content} />
           </div>
         </div>

@@ -1,4 +1,5 @@
 import { auth } from "@clerk/nextjs/server";
+import { PencilIcon, PlusIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -21,7 +22,7 @@ export default async function News() {
   return (
     <div className="flex flex-col justify-center align-middle">
       <section className="h-44 bg-accent">
-        <div className="responsiveContainer duo:py-8 flex h-full flex-col items-center justify-between py-6 sm:py-10">
+        <div className="responsiveContainer flex h-full flex-col items-center justify-between py-6 duo:py-8 sm:py-10">
           <h1 className="break-words text-center font-din text-3xl font-bold">
             News
           </h1>
@@ -39,9 +40,22 @@ export default async function News() {
             <h2 className="font-din text-3xl font-semibold">Latest News</h2>
 
             {canCreatePost && (
-              <Button asChild variant="cncDefault">
-                <Link href="/news/editor">New Post</Link>
-              </Button>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button asChild variant="cncDefault">
+                  <Link href="/news/editor/new">
+                    {" "}
+                    <PlusIcon className="size-4" />
+                    New Post
+                  </Link>
+                </Button>
+
+                <Button asChild variant="outline">
+                  <Link href="/news/editor">
+                    <PencilIcon className="size-4" />
+                    Editor Dashboard
+                  </Link>
+                </Button>
+              </div>
             )}
           </div>
 

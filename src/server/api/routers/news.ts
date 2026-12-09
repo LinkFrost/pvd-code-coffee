@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, ne, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/singlestore-core";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
@@ -20,6 +21,12 @@ import {
 const newsPostIdSchema = z.object({
   postId: z.number().int().positive(),
 });
+
+const getManageablePostsInputSchema = z.object({
+  scope: z.enum(["mine", "others"]).default("mine"),
+});
+
+const lastEditorTable = alias(users_table, "last_editor");
 
 export const getPublishedPostsInputSchema = z.object({
   search: z.string().trim().max(500).optional(),
@@ -198,37 +205,55 @@ export const newsRouter = createTRPCRouter({
     )
     .query(({ input }) => isTitleAvailable(input.title, input.excludePostId)),
 
-  getManageablePosts: newsAuthorProcedure.query(async ({ ctx }) => {
-    const user = await getDbUser(ctx.clerkUserId);
-    const whereClause =
-      ctx.role === "admin"
-        ? sql`TRUE`
-        : eq(news_posts_table.user_id, user.id);
+  getManageablePosts: newsAuthorProcedure
+    .input(getManageablePostsInputSchema)
+    .query(async ({ ctx, input }) => {
+      const { scope } = getManageablePostsInputSchema.parse(input ?? {});
 
-    const rows = await db
-      .select({
-        id: news_posts_table.id,
-        title: news_posts_table.title,
-        category: news_posts_table.category,
-        short_description: news_posts_table.short_description,
-        status: news_posts_table.status,
-        created_on: news_posts_table.created_on,
-        updated_on: news_posts_table.updated_on,
-        author_username: users_table.username,
-        author_first_name: users_table.first_name,
-        author_last_name: users_table.last_name,
-      })
-      .from(news_posts_table)
-      .innerJoin(users_table, eq(news_posts_table.user_id, users_table.id))
-      .where(whereClause)
-      .orderBy(desc(news_posts_table.updated_on));
+      if (scope === "others" && ctx.role !== "admin") {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "You do not have permission to view other authors' posts",
+        });
+      }
 
-    return rows.map((row) => ({
-      ...row,
-      category: row.category as NewsPostCategory,
-      status: row.status as NewsPostStatus,
-    }));
-  }),
+      const user = await getDbUser(ctx.clerkUserId);
+      const whereClause =
+        scope === "others"
+          ? ne(news_posts_table.user_id, user.id)
+          : eq(news_posts_table.user_id, user.id);
+
+      const rows = await db
+        .select({
+          id: news_posts_table.id,
+          title: news_posts_table.title,
+          category: news_posts_table.category,
+          short_description: news_posts_table.short_description,
+          status: news_posts_table.status,
+          created_on: news_posts_table.created_on,
+          updated_on: news_posts_table.updated_on,
+          author_username: users_table.username,
+          author_first_name: users_table.first_name,
+          author_last_name: users_table.last_name,
+          last_editor_username: lastEditorTable.username,
+          last_editor_first_name: lastEditorTable.first_name,
+          last_editor_last_name: lastEditorTable.last_name,
+        })
+        .from(news_posts_table)
+        .innerJoin(users_table, eq(news_posts_table.user_id, users_table.id))
+        .innerJoin(
+          lastEditorTable,
+          eq(news_posts_table.last_edited_by_user_id, lastEditorTable.id),
+        )
+        .where(whereClause)
+        .orderBy(desc(news_posts_table.updated_on));
+
+      return rows.map((row) => ({
+        ...row,
+        category: row.category as NewsPostCategory,
+        status: row.status as NewsPostStatus,
+      }));
+    }),
 
   getPostForEditing: newsAuthorProcedure
     .input(newsPostIdSchema)
@@ -292,6 +317,7 @@ export const newsRouter = createTRPCRouter({
 
       await db.insert(news_posts_table).values({
         user_id: user.id,
+        last_edited_by_user_id: user.id,
         title: input.title,
         category: input.category,
         short_description: input.short_description,
@@ -349,6 +375,7 @@ export const newsRouter = createTRPCRouter({
           short_description: input.short_description,
           content: input.content,
           status: input.status,
+          last_edited_by_user_id: user.id,
           updated_on: new Date(),
         })
         .where(ownershipClause);

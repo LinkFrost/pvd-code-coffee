@@ -32,6 +32,7 @@ import {
 } from "~/utils/projectUtils";
 import { api } from "~/trpc/react";
 import { Spinner } from "../ui/spinner";
+import { PlusIcon } from "lucide-react";
 
 type NameStatus = "idle" | "checking" | "available" | "taken";
 
@@ -121,7 +122,10 @@ export function NewProjectDialog({ username }: { username: string }) {
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="cncDefault">New Project</Button>
+        <Button variant="cncDefault">
+          <PlusIcon className="size-4" />
+          New Project
+        </Button>
       </DialogTrigger>
 
       <DialogContent className="sm:max-w-[540px]">
