@@ -36,7 +36,7 @@ export default async function News() {
 
       <section className="bg-gray-100">
         <div className="responsiveContainer flex flex-col gap-8 py-10">
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
             <h2 className="font-din text-3xl font-semibold">Latest News</h2>
 
             {canCreatePost && (

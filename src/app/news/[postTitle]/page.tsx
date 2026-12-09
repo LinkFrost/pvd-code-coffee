@@ -95,6 +95,7 @@ export default async function NewsPostPage(props: {
                   </span>
                 )}
               </p>
+
               <p>
                 Created {formatDate(post.created_on)} · Updated{" "}
                 {formatDate(post.updated_on)} ·{" "}
@@ -109,6 +110,7 @@ export default async function NewsPostPage(props: {
                 </Badge>
               </p>
             </div>
+
             {canEdit && (
               <Button asChild variant="outline">
                 <Link href={`/news/editor/${post.id}`}>
@@ -123,7 +125,7 @@ export default async function NewsPostPage(props: {
 
       <section className="bg-gray-100">
         <div className="responsiveContainer py-4">
-          <div className="rounded-xl border border-neutral-200 bg-white shadow-sm">
+          <div className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm">
             <NewsPostContent content={post.content} />
           </div>
         </div>

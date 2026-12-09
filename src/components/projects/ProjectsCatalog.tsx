@@ -314,7 +314,7 @@ export function ProjectsCatalog() {
         <p className="text-xl text-neutral-600">
           {hasActiveFilters
             ? "No projects match your filters. Try adjusting search or filters."
-            : "No projects yet. Check back soon, or add your own when you&apos;re signed in."}
+            : "No projects yet. Check back soon, or add your own when you're signed in."}
         </p>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -324,7 +324,7 @@ export function ProjectsCatalog() {
               name={project.name}
               description={project.description}
               projectUrl={project.project_url}
-              githubUrl={project.github_url}
+              repoUrl={project.repo_url}
               creatorName={project.creator_username ?? "member"}
               createdOn={project.created_on}
               updatedOn={project.updated_on}
