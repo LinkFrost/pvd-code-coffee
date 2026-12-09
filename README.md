@@ -146,6 +146,50 @@ sets it automatically in normal development and production workflows.
 | `pnpm db:push`      | Push the schema directly to the database  |
 | `pnpm db:studio`    | Open Drizzle Studio                       |
 
+### Hackathon schema and verification
+
+On an existing database, apply the hackathon migration before deploying the
+application. The migration adds four tables per environment and preserves
+existing Projects. Use a SingleStore database with room for those tables; if
+development and production share a database, their tables count toward the same
+quota. The migration runner uses the `NODE_ENV` table prefix and can be rerun
+after a partial schema change.
+
+For databases that already have Hackathons, use the same runner to widen the
+team's submission link to `BIGINT` without rebuilding tables. Pause submission
+writes during this upgrade. Use `db:push` for fresh databases, not to apply
+this type change to an existing one.
+
+```bash
+# Local development; use NODE_ENV=production with production credentials for rollout.
+NODE_ENV=development node --env-file=.env scripts/migrate-hackathons.mjs
+pnpm test
+```
+
+For database checks, point `.env` at a non-production SingleStore instance.
+The tests create and clean up randomly prefixed QA tables; the full workflow
+suite needs six free table slots. To check one table at a time on a smaller tier:
+
+```bash
+RUN_SINGLESTORE_HACKATHON_TESTS=1 node --env-file=.env node_modules/vitest/vitest.mjs run \
+  tests/hackathons.singlestore-ddl.test.ts
+```
+
+Omit the test filename to run the full workflow suite as well. For a browser
+smoke test, use an admin, two teammates, and an account outside the team. Check
+event creation and phase controls, the roster and submission editor, one final
+vote, and published placements. Check tab navigation by keyboard and at a
+mobile width.
+
+On an already initialized development database, run the submission smoke
+test without creating any additional tables. It creates and removes temporary
+user, event, team, and submission records:
+
+```bash
+RUN_SINGLESTORE_DEV_SMOKE=1 node --env-file=.env node_modules/vitest/vitest.mjs run \
+  tests/hackathons.singlestore.test.ts
+```
+
 ## Meetup integration
 
 Meetup is the source of truth for events. Event records are fetched at request

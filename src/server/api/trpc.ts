@@ -107,6 +107,19 @@ const timingMiddleware = t.middleware(async ({ next, path }) => {
 // export const publicProcedure = t.procedure.use(timingMiddleware);
 export const publicProcedure = t.procedure;
 
+export const signedInProcedure = t.procedure.use(async ({ next }) => {
+  const { userId, sessionClaims } = await auth();
+  if (!userId) throw new TRPCError({ code: "UNAUTHORIZED" });
+  return next({
+    ctx: { clerkUserId: userId, role: sessionClaims?.metadata?.role },
+  });
+});
+
+export const adminProcedure = signedInProcedure.use(({ ctx, next }) => {
+  if (ctx.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
+  return next();
+});
+
 const newsAuthorMiddleware = t.middleware(async ({ next }) => {
   const { userId, sessionClaims } = await auth();
 

@@ -3,8 +3,11 @@ import {
   bigint,
   text,
   timestamp,
+  datetime,
   boolean,
   index,
+  primaryKey,
+  varchar,
   singlestoreTableCreator,
 } from "drizzle-orm/singlestore-core";
 import { env } from "~/env";
@@ -40,7 +43,7 @@ export const users_table = createTable(
 export const projects_table = createTable(
   "projects",
   {
-    id: int("id").primaryKey().autoincrement(),
+    id: bigint("id", { mode: "bigint" }).primaryKey().autoincrement(),
     user_id: bigint({ mode: "bigint" }),
     repo_url: text(),
     include_readme: boolean("include_readme").notNull().default(false),
@@ -49,6 +52,8 @@ export const projects_table = createTable(
     description: text(),
     tags: text().notNull().default("[]"),
     status: text().notNull().default("In Development"),
+    project_type: varchar({ length: 32 }).notNull().default("Project"),
+    team_member_ids: text().notNull().default("[]"),
     created_on: timestamp("created_on", { mode: "date" }).notNull(),
     updated_on: timestamp("updated_on", { mode: "date" }).notNull(),
   },
@@ -77,5 +82,68 @@ export const news_posts_table = createTable(
     index("news_title_index").on(table.title),
     index("status_index").on(table.status),
     index("updated_on_index").on(table.updated_on),
+  ],
+);
+
+export const hackathon_events_table = createTable("hackathon_events", {
+  id: varchar({ length: 36 }).primaryKey(),
+  title: varchar({ length: 160 }).notNull(),
+  description: text().notNull(),
+  location: text().notNull(),
+  event_at: datetime({ mode: "date" }).notNull(),
+  submissions_start_at: datetime({ mode: "date" }).notNull(),
+  submissions_end_at: datetime({ mode: "date" }).notNull(),
+  submissions_enabled: boolean().notNull().default(false),
+  submissions_closed_at: datetime({ mode: "date" }),
+  voting_start_at: datetime({ mode: "date" }).notNull(),
+  voting_end_at: datetime({ mode: "date" }).notNull(),
+  voting_enabled: boolean().notNull().default(false),
+  voting_closed_at: datetime({ mode: "date" }),
+  mutation_version: int().notNull().default(0),
+});
+
+export const hackathon_teams_table = createTable(
+  "hackathon_teams",
+  {
+    event_id: varchar({ length: 36 }).notNull(),
+    id: varchar({ length: 36 }).notNull(),
+    name: varchar({ length: 100 }).notNull(),
+    name_key: varchar({ length: 100 }).notNull(),
+    creator_user_id: bigint({ mode: "bigint" }).notNull(),
+    creator_account_id: varchar({ length: 64 }).notNull(),
+    project_id: bigint({ mode: "bigint" }),
+    placement: int(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.event_id, table.id] }),
+    index("hackathon_team_name_idx").on(table.event_id, table.name_key),
+    index("hackathon_team_placement_idx").on(table.event_id, table.placement),
+  ],
+);
+
+export const hackathon_team_members_table = createTable(
+  "hackathon_team_members",
+  {
+    event_id: varchar({ length: 36 }).notNull(),
+    account_id: varchar({ length: 64 }).notNull(),
+    team_id: varchar({ length: 36 }).notNull(),
+    user_id: bigint({ mode: "bigint" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.event_id, table.account_id] }),
+    index("hackathon_member_team_idx").on(table.event_id, table.team_id),
+  ],
+);
+
+export const hackathon_votes_table = createTable(
+  "hackathon_votes",
+  {
+    event_id: varchar({ length: 36 }).notNull(),
+    voter_account_id: varchar({ length: 64 }).notNull(),
+    team_id: varchar({ length: 36 }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.event_id, table.voter_account_id] }),
+    index("hackathon_vote_team_idx").on(table.event_id, table.team_id),
   ],
 );

@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { ProjectEditor } from "~/components/projects/ProjectEditor";
 import { api, apiResult } from "~/trpc/server";
+import { projectIdInput } from "~/utils/projectId";
 
 export default async function EditProjectPage(props: {
   params: Promise<{ projectId: string }>;
@@ -14,19 +15,18 @@ export default async function EditProjectPage(props: {
   }
 
   const { projectId } = await props.params;
-  const id = Number(projectId);
 
-  if (!/^[1-9]\d*$/.test(projectId) || !Number.isSafeInteger(id)) {
+  if (!projectIdInput.safeParse(projectId).success) {
     notFound();
   }
 
   const result = await apiResult(
-    api.projects.getProjectForEditing({ projectId: id }),
+    api.projects.getProjectForEditing({ projectId }),
   );
 
   if (!result.success) {
     notFound();
   }
 
-  return <ProjectEditor key={id} project={result.data} />;
+  return <ProjectEditor key={projectId} project={result.data} />;
 }

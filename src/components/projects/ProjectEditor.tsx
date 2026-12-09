@@ -11,6 +11,7 @@ import {
   type MarkdownEditorFieldHandle,
 } from "~/components/mdx/MarkdownEditorField";
 import { ProjectTagsCombobox } from "~/components/projects/ProjectTagsCombobox";
+import { Badge } from "~/components/ui/badge";
 import {
   RepositorySourceRadioGroup,
   type RepoSource,
@@ -29,6 +30,7 @@ import {
 import { Spinner } from "~/components/ui/spinner";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { isGithubRepoUrl } from "~/utils/githubRepoUrl";
+import { hackathonEntryHref, hackathonHref } from "~/utils/hackathonSubmission";
 import {
   projectStatusSchema,
   projectStatusOptions,
@@ -39,13 +41,15 @@ const projectHref = (name: string) => `/projects/${encodeURIComponent(name)}`;
 
 export const ProjectEditor = ({
   project,
+  hackathon,
 }: {
   project?: RouterOutputs["projects"]["getProjectForEditing"];
+  hackathon?: { eventId: string; teamId: string; title: string };
 }) => {
   const initialRepoUrl = project?.repo_url?.trim() ?? "";
   const initialGithub = isGithubRepoUrl(initialRepoUrl);
   const [repoSource, setRepoSource] = useState<RepoSource>(
-    !project || initialGithub ? "github" : "other",
+    initialGithub || (!project && !hackathon) ? "github" : "other",
   );
   const [description, setDescription] = useState(project?.description ?? "");
   const [message, setMessage] = useState<string | null>(null);
@@ -55,6 +59,7 @@ export const ProjectEditor = ({
 
   const createProject = api.projects.createProject.useMutation();
   const updateProject = api.projects.updateProject.useMutation();
+  const saveSubmission = api.hackathons.saveSubmission.useMutation();
   const repos = api.projects.getUserGithubRepos.useQuery(undefined, {
     enabled: repoSource === "github",
     staleTime: 5 * 60 * 1000,
@@ -62,11 +67,18 @@ export const ProjectEditor = ({
   });
   const githubRepos = repos.data ?? [];
   const originalName = project?.name?.trim() ?? "";
-  const backHref = originalName ? projectHref(originalName) : "/projects";
+  const backHref = hackathon
+    ? project
+      ? hackathonEntryHref(hackathon.eventId, hackathon.teamId)
+      : `${hackathonHref(hackathon.eventId)}?tab=submissions`
+    : originalName
+      ? projectHref(originalName)
+      : "/projects";
+  const label = hackathon ? "Submission" : "Project";
 
   const validateNameAvailability = async (value: string) => {
     const name = value.trim();
-    if (!name || name === originalName) return;
+    if (hackathon || !name || name === originalName) return;
 
     const available = await utils.projects.isProjectNameAvailable.fetch(
       {
@@ -107,6 +119,21 @@ export const ProjectEditor = ({
       const url = value.projectUrl.trim();
 
       try {
+        if (hackathon) {
+          await saveSubmission.mutateAsync({
+            eventId: hackathon.eventId,
+            teamId: hackathon.teamId,
+            projectId: project?.id ?? null,
+            fields: { ...fields, project_url: url || null },
+          });
+          void utils.hackathons.invalidate();
+          router.replace(
+            hackathonEntryHref(hackathon.eventId, hackathon.teamId),
+          );
+          router.refresh();
+          return;
+        }
+
         if (project) {
           await updateProject.mutateAsync({
             ...fields,
@@ -129,7 +156,7 @@ export const ProjectEditor = ({
         setMessage(
           error instanceof Error
             ? error.message
-            : "The project could not be saved.",
+            : `The ${label.toLowerCase()} could not be saved.`,
         );
       }
     },
@@ -140,12 +167,18 @@ export const ProjectEditor = ({
       <section className="bg-accent">
         <div className="responsiveContainer flex flex-col items-center gap-6 py-6 duo:py-8 sm:py-10">
           <h1 className="text-center font-din text-3xl font-bold">
-            {project ? "Edit Project" : "Create a New Project"}
+            {project ? `Edit ${label}` : `Create a New ${label}`}
           </h1>
 
           <Button asChild variant="outline">
             <Link href={backHref}>
-              {originalName ? "Back to Project" : "Back to Projects"}
+              {hackathon
+                ? project
+                  ? "Back to Submission"
+                  : "Back to Submissions"
+                : originalName
+                  ? "Back to Project"
+                  : "Back to Projects"}
             </Link>
           </Button>
         </div>
@@ -186,7 +219,7 @@ export const ProjectEditor = ({
                       <Label htmlFor="projectGithubRepo">
                         GitHub Repository
                       </Label>
-                      
+
                       <Select
                         value={currentUrl}
                         disabled={!githubRepos.length}
@@ -311,7 +344,7 @@ export const ProjectEditor = ({
                     >
                       {(field) => (
                         <div className="grid gap-2">
-                          <Label htmlFor="projectName">Project Name</Label>
+                          <Label htmlFor="projectName">{label} Name</Label>
 
                           <Input
                             id="projectName"
@@ -372,16 +405,32 @@ export const ProjectEditor = ({
                       name="tags"
                       validators={{
                         onSubmit: ({ value }) =>
-                          value.length ? undefined : "Select at least one tag.",
+                          hackathon || value.length
+                            ? undefined
+                            : "Select at least one tag.",
                       }}
                     >
                       {(field) => (
                         <div className="grid gap-2">
                           <Label htmlFor="projectTags">Tags</Label>
 
+                          {hackathon && (
+                            <p className="flex flex-wrap items-center gap-2 text-sm text-neutral-600">
+                              <Badge variant="secondary">
+                                {hackathon.title}
+                              </Badge>
+                              Automatically added as the first tag
+                            </p>
+                          )}
                           <ProjectTagsCombobox
                             id="projectTags"
-                            options={projectTagOptions}
+                            options={
+                              hackathon
+                                ? projectTagOptions.filter(
+                                    (tag) => tag !== hackathon.title,
+                                  )
+                                : projectTagOptions
+                            }
                             value={field.state.value}
                             onChange={field.handleChange}
                             placeholder="Search tags…"
@@ -447,7 +496,7 @@ export const ProjectEditor = ({
                     disabled={isSubmitting || !repoUrl.trim()}
                   >
                     {isSubmitting && <Spinner />}
-                    {isSubmitting ? "Saving…" : "Save Project"}
+                    {isSubmitting ? "Saving…" : `Save ${label}`}
                   </Button>
                 )}
               </form.Subscribe>

@@ -39,11 +39,7 @@ type NestedNavItem = {
 const adminNavItems: NestedNavItem[] = [
   {
     href: "/admin/dashboard",
-    name: "Dashboard",
-  },
-  {
-    href: "/admin/social-media",
-    name: "Social Media",
+    name: "Admin Dashboard",
   },
 ];
 
@@ -57,7 +53,8 @@ const NavLink = ({
   handleClick?: () => void;
 }) => {
   const pathname = usePathname();
-  const isActive = href === pathname;
+  const isActive =
+    href === pathname || (href !== "/" && pathname.startsWith(`${href}/`));
 
   return (
     <NavigationMenuLink
@@ -138,7 +135,7 @@ export const TopNav = ({ font }: { font: string }) => {
         <Link href="/">
           <div className="flex flex-row items-center gap-2 hover:cursor-pointer md:mr-auto md:gap-4">
             <span
-              className={`text-2xl font-semibold text-accent md:text-5xl ${font} font-din`}
+              className={`text-2xl font-semibold text-accent md:text-3xl ${font} font-din`}
             >
               PROVIDENCE
             </span>
@@ -155,7 +152,7 @@ export const TopNav = ({ font }: { font: string }) => {
         </Link>
 
         <nav className="hidden items-center lg:flex">
-          <NavigationMenuList className="gap-6 space-x-0">
+          <NavigationMenuList className="gap-2 space-x-0 xl:gap-6">
             <NavigationMenuItem>
               <NavLink href="/news" name="News" />
             </NavigationMenuItem>
@@ -166,11 +163,15 @@ export const TopNav = ({ font }: { font: string }) => {
             </NavigationMenuItem>
             {/* </SignedIn> */}
 
-            {/* {isAdmin && (
+            <NavigationMenuItem>
+              <NavLink href="/hackathons" name="Hackathons" />
+            </NavigationMenuItem>
+
+            {isAdmin && (
               <SignedIn>
                 <NavDropdown name="Admin" items={adminNavItems} />
               </SignedIn>
-            )} */}
+            )}
 
             <NavigationMenuItem>
               <NavLink href="/about" name="About" />
@@ -213,7 +214,10 @@ export const TopNav = ({ font }: { font: string }) => {
             </Button>
           </SheetTrigger>
 
-          <SheetContent side="top" className="border-0 bg-black text-white">
+          <SheetContent
+            side="top"
+            className="max-h-dvh overflow-y-auto border-0 bg-black text-white"
+          >
             <div className="mt-8 flex w-full flex-col items-center gap-6">
               <SignedOut>
                 <SignInButton mode="modal">
@@ -259,7 +263,15 @@ export const TopNav = ({ font }: { font: string }) => {
                 />
               </SheetClose>
 
-              {/* {isAdmin && (
+              <SheetClose asChild>
+                <NavLink
+                  href="/hackathons"
+                  name="Hackathons"
+                  handleClick={() => handleNavigation("/hackathons")}
+                />
+              </SheetClose>
+
+              {isAdmin && (
                 <SignedIn>
                   <div className="flex flex-col items-center gap-2">
                     <span className="font-din text-xl text-gray-300 !underline">
@@ -277,7 +289,7 @@ export const TopNav = ({ font }: { font: string }) => {
                     ))}
                   </div>
                 </SignedIn>
-              )} */}
+              )}
 
               <SheetClose asChild>
                 <NavLink

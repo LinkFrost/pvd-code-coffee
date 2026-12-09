@@ -15,6 +15,10 @@ import { createTRPCRouter, publicProcedure } from "../trpc";
 import { db } from "~/server/db";
 import { projects_table, users_table } from "~/server/db/schema";
 import { isGithubRepoUrl } from "~/utils/githubRepoUrl";
+import { COMMUNITY_PROJECT } from "~/utils/hackathonSubmission";
+import { projectIdInput } from "~/utils/projectId";
+
+const isCommunityProject = eq(projects_table.project_type, COMMUNITY_PROJECT);
 
 const resolveIncludeReadme = (
   repoUrl: string,
@@ -36,7 +40,7 @@ export const projectsRouter = createTRPCRouter({
     .query(async ({ input }) => {
       const params = getProjectsInputSchema.parse(input ?? {});
 
-      const conditions: SQL[] = [];
+      const conditions: SQL[] = [isCommunityProject];
 
       const searchTerm = params.search?.trim();
       if (searchTerm) {
@@ -76,9 +80,6 @@ export const projectsRouter = createTRPCRouter({
 
       const orderFn = params.sortDir === "asc" ? asc : desc;
 
-      const whereClause =
-        conditions.length > 0 ? and(...conditions) : sql`TRUE`;
-
       const rows = await db
         .select({
           id: projects_table.id,
@@ -95,11 +96,12 @@ export const projectsRouter = createTRPCRouter({
         })
         .from(projects_table)
         .innerJoin(users_table, eq(projects_table.user_id, users_table.id))
-        .where(whereClause)
+        .where(and(...conditions))
         .orderBy(orderFn(orderColumn));
 
       return rows.map((row) => ({
         ...row,
+        id: row.id.toString(),
         tags: parseProjectTags(row.tags),
         status: row.status as ProjectStatus,
       }));
@@ -127,7 +129,7 @@ export const projectsRouter = createTRPCRouter({
         })
         .from(projects_table)
         .innerJoin(users_table, eq(projects_table.user_id, users_table.id))
-        .where(eq(projects_table.name, input.name))
+        .where(and(isCommunityProject, eq(projects_table.name, input.name)))
         .limit(1);
 
       const row = rows[0];
@@ -137,13 +139,14 @@ export const projectsRouter = createTRPCRouter({
 
       return {
         ...row,
+        id: row.id.toString(),
         tags: parseProjectTags(row.tags),
         status: row.status as ProjectStatus,
       };
     }),
 
   getProjectForEditing: publicProcedure
-    .input(z.object({ projectId: z.number().int().positive() }))
+    .input(z.object({ projectId: projectIdInput }))
     .query(async ({ input }) => {
       const { userId } = await auth();
 
@@ -168,16 +171,21 @@ export const projectsRouter = createTRPCRouter({
           and(
             eq(projects_table.id, input.projectId),
             eq(users_table.clerk_id, userId),
+            isCommunityProject,
           ),
         )
         .limit(1);
 
       if (!project) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Project not found" });
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Project not found",
+        });
       }
 
       return {
         ...project,
+        id: project.id.toString(),
         tags: parseProjectTags(project.tags),
         status: project.status as ProjectStatus,
       };
@@ -201,10 +209,13 @@ export const projectsRouter = createTRPCRouter({
         })
         .from(projects_table)
         .innerJoin(users_table, eq(projects_table.user_id, users_table.id))
-        .where(eq(users_table.username, input.username))
+        .where(
+          and(isCommunityProject, eq(users_table.username, input.username)),
+        )
         .orderBy(desc(projects_table.updated_on));
       return projects.map((p) => ({
         ...p,
+        id: p.id.toString(),
         tags: parseProjectTags(p.tags),
         status: p.status as ProjectStatus,
       }));
@@ -266,15 +277,18 @@ export const projectsRouter = createTRPCRouter({
     .input(
       z.object({
         name: z.string().trim().min(1),
-        excludeProjectId: z.number().int().optional(),
+        excludeProjectId: projectIdInput.optional(),
       }),
     )
     .query(async ({ input }) => {
       const nameClause = eq(projects_table.name, input.name.trim());
-      const whereClause =
+      const whereClause = and(
+        isCommunityProject,
+        nameClause,
         input.excludeProjectId !== undefined
-          ? and(nameClause, ne(projects_table.id, input.excludeProjectId))
-          : nameClause;
+          ? ne(projects_table.id, input.excludeProjectId)
+          : undefined,
+      );
 
       const existingProject = await db
         .select({ id: projects_table.id })
@@ -321,6 +335,7 @@ export const projectsRouter = createTRPCRouter({
       try {
         await db.insert(projects_table).values({
           user_id: user.id,
+          project_type: COMMUNITY_PROJECT,
           repo_url: input.repo_url.trim(),
           include_readme: resolveIncludeReadme(
             input.repo_url,
@@ -350,7 +365,7 @@ export const projectsRouter = createTRPCRouter({
     .input(
       z
         .object({
-          projectId: z.number().int(),
+          projectId: projectIdInput,
           name: z.string().trim().min(1).optional(),
           description: z.string().trim().optional(),
           repo_url: z.string().url().optional(),
@@ -413,6 +428,7 @@ export const projectsRouter = createTRPCRouter({
       };
 
       const ownedProject = and(
+        isCommunityProject,
         eq(projects_table.id, input.projectId),
         eq(projects_table.user_id, foundUser.id),
       );
@@ -426,7 +442,10 @@ export const projectsRouter = createTRPCRouter({
         .limit(1);
 
       if (!existingProject) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Project not found" });
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Project not found",
+        });
       }
 
       const currentRepoUrl = existingProject.repo_url?.trim() ?? "";
@@ -443,8 +462,7 @@ export const projectsRouter = createTRPCRouter({
         updateValues.repo_url = input.repo_url.trim();
       }
 
-      const nextRepoUrl =
-        updateValues.repo_url ?? currentRepoUrl;
+      const nextRepoUrl = updateValues.repo_url ?? currentRepoUrl;
 
       if (input.include_readme !== undefined) {
         updateValues.include_readme = resolveIncludeReadme(
@@ -476,10 +494,7 @@ export const projectsRouter = createTRPCRouter({
       }
 
       try {
-        await db
-          .update(projects_table)
-          .set(updateValues)
-          .where(ownedProject);
+        await db.update(projects_table).set(updateValues).where(ownedProject);
       } catch (error: unknown) {
         if (isDuplicateProjectNameError(error)) {
           throw new TRPCError({
