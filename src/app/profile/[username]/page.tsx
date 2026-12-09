@@ -1,11 +1,13 @@
 import { auth } from "@clerk/nextjs/server";
+import { PlusIcon } from "lucide-react";
 import { notFound } from "next/navigation";
 import { isPlausibleProfileUsername } from "~/utils/routeUtils";
 import { api, apiResult, HydrateClient } from "~/trpc/server";
 import Image from "next/image";
+import Link from "next/link";
 import { EditProfileDialog } from "~/components/profile/EditProfileDialog";
-import { NewProjectDialog } from "~/components/projects/NewProjectDialog";
 import { ProjectCard } from "~/components/projects/ProjectCard";
+import { Button } from "~/components/ui/button";
 import type { Metadata } from "next";
 
 export async function generateMetadata(props: {
@@ -116,7 +118,12 @@ export default async function Profile(props: {
           <div className="flex items-center justify-between">
             <h2 className="font-din text-3xl font-semibold">Projects</h2>
             {isLoggedInUser && (
-              <NewProjectDialog username={user.username ?? username} />
+              <Button asChild variant="cncDefault">
+                <Link href="/projects/editor/new">
+                  <PlusIcon className="size-4" />
+                  New Project
+                </Link>
+              </Button>
             )}
           </div>
 
@@ -138,7 +145,7 @@ export default async function Profile(props: {
                   name={project.name}
                   description={project.description}
                   projectUrl={project.project_url}
-                  githubUrl={project.github_url}
+                  repoUrl={project.repo_url}
                   creatorName={user?.username ?? username}
                   createdOn={project.created_on}
                   updatedOn={project.updated_on}

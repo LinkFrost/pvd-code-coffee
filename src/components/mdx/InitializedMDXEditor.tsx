@@ -33,6 +33,7 @@ import {
 } from "@mdxeditor/editor";
 import "@mdxeditor/editor/style.css";
 import "./MDXEditor.css";
+import "./MarkdownContent.css";
 
 const LINE_BREAK_CONTINUATION = "\u200B";
 

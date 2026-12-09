@@ -20,8 +20,6 @@ const markdownComponents: Components = {
 };
 
 export function ProjectReadmeAccordion({ readme }: { readme: string }) {
-  console.log(readme);
-
   return (
     <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white shadow transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-950">
       <Accordion type="single" collapsible defaultValue="readme">

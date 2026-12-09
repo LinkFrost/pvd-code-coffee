@@ -14,6 +14,12 @@ import { provider } from "~/utils/constants";
 import { createTRPCRouter, publicProcedure } from "../trpc";
 import { db } from "~/server/db";
 import { projects_table, users_table } from "~/server/db/schema";
+import { isGithubRepoUrl } from "~/utils/githubRepoUrl";
+
+const resolveIncludeReadme = (
+  repoUrl: string,
+  includeReadme: boolean,
+): boolean => isGithubRepoUrl(repoUrl) && includeReadme;
 
 /** Input for `getProjects`; exported for UI / validation reuse. */
 export const getProjectsInputSchema = z.object({
@@ -76,7 +82,8 @@ export const projectsRouter = createTRPCRouter({
       const rows = await db
         .select({
           id: projects_table.id,
-          github_url: projects_table.github_url,
+          repo_url: projects_table.repo_url,
+          include_readme: projects_table.include_readme,
           project_url: projects_table.project_url,
           name: projects_table.name,
           description: projects_table.description,
@@ -104,7 +111,8 @@ export const projectsRouter = createTRPCRouter({
       const rows = await db
         .select({
           id: projects_table.id,
-          github_url: projects_table.github_url,
+          repo_url: projects_table.repo_url,
+          include_readme: projects_table.include_readme,
           project_url: projects_table.project_url,
           name: projects_table.name,
           description: projects_table.description,
@@ -134,14 +142,55 @@ export const projectsRouter = createTRPCRouter({
       };
     }),
 
+  getProjectForEditing: publicProcedure
+    .input(z.object({ projectId: z.number().int().positive() }))
+    .query(async ({ input }) => {
+      const { userId } = await auth();
+
+      if (!userId) {
+        throw new TRPCError({ code: "UNAUTHORIZED" });
+      }
+
+      const [project] = await db
+        .select({
+          id: projects_table.id,
+          name: projects_table.name,
+          description: projects_table.description,
+          repo_url: projects_table.repo_url,
+          include_readme: projects_table.include_readme,
+          project_url: projects_table.project_url,
+          tags: projects_table.tags,
+          status: projects_table.status,
+        })
+        .from(projects_table)
+        .innerJoin(users_table, eq(projects_table.user_id, users_table.id))
+        .where(
+          and(
+            eq(projects_table.id, input.projectId),
+            eq(users_table.clerk_id, userId),
+          ),
+        )
+        .limit(1);
+
+      if (!project) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Project not found" });
+      }
+
+      return {
+        ...project,
+        tags: parseProjectTags(project.tags),
+        status: project.status as ProjectStatus,
+      };
+    }),
+
   getProjectsByUsername: publicProcedure
     .input(z.object({ username: z.string() }))
     .query(async ({ input }) => {
       const projects = await db
         .select({
           id: projects_table.id,
-          github_id: projects_table.github_id,
-          github_url: projects_table.github_url,
+          repo_url: projects_table.repo_url,
+          include_readme: projects_table.include_readme,
           project_url: projects_table.project_url,
           name: projects_table.name,
           description: projects_table.description,
@@ -238,9 +287,8 @@ export const projectsRouter = createTRPCRouter({
   createProject: publicProcedure
     .input(
       z.object({
-        username: z.string(),
-        github_id: z.number().int(),
-        github_url: z.string().url(),
+        repo_url: z.string().url(),
+        include_readme: z.boolean().default(false),
         project_url: z.string().max(2048).optional(),
         name: z.string().trim().min(1),
         description: z.string().trim().optional(),
@@ -249,17 +297,22 @@ export const projectsRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input }) => {
-      const user = await db
-        .select({ id: users_table.id })
+      const { userId } = await auth();
+
+      if (!userId) {
+        throw new TRPCError({ code: "UNAUTHORIZED" });
+      }
+
+      const [user] = await db
+        .select({ id: users_table.id, username: users_table.username })
         .from(users_table)
-        .where(eq(users_table.username, input.username));
+        .where(eq(users_table.clerk_id, userId))
+        .limit(1);
 
-      const foundUser = user[0];
-
-      if (!foundUser) {
+      if (!user?.username?.trim()) {
         throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "User not found",
+          code: "FORBIDDEN",
+          message: "A member profile with a username is required",
         });
       }
 
@@ -267,9 +320,12 @@ export const projectsRouter = createTRPCRouter({
 
       try {
         await db.insert(projects_table).values({
-          user_id: foundUser.id,
-          github_id: input.github_id,
-          github_url: input.github_url,
+          user_id: user.id,
+          repo_url: input.repo_url.trim(),
+          include_readme: resolveIncludeReadme(
+            input.repo_url,
+            input.include_readme,
+          ),
           project_url: input.project_url ? input.project_url.trim() : null,
           name: nameToUse,
           description: input.description?.trim() ?? null,
@@ -297,7 +353,8 @@ export const projectsRouter = createTRPCRouter({
           projectId: z.number().int(),
           name: z.string().trim().min(1).optional(),
           description: z.string().trim().optional(),
-          github_url: z.string().url().optional(),
+          repo_url: z.string().url().optional(),
+          include_readme: z.boolean().optional(),
           project_url: z
             .union([z.literal(""), z.null(), z.string().max(2048)])
             .optional(),
@@ -308,7 +365,8 @@ export const projectsRouter = createTRPCRouter({
           (input) =>
             input.name !== undefined ||
             input.description !== undefined ||
-            input.github_url !== undefined ||
+            input.repo_url !== undefined ||
+            input.include_readme !== undefined ||
             input.project_url !== undefined ||
             input.tags !== undefined ||
             input.status !== undefined,
@@ -344,7 +402,8 @@ export const projectsRouter = createTRPCRouter({
       const updateValues: {
         name?: string;
         description?: string | null;
-        github_url?: string;
+        repo_url?: string;
+        include_readme?: boolean;
         project_url?: string | null;
         tags?: string;
         status?: string;
@@ -352,6 +411,25 @@ export const projectsRouter = createTRPCRouter({
       } = {
         updated_on: new Date(),
       };
+
+      const ownedProject = and(
+        eq(projects_table.id, input.projectId),
+        eq(projects_table.user_id, foundUser.id),
+      );
+
+      const [existingProject] = await db
+        .select({
+          repo_url: projects_table.repo_url,
+        })
+        .from(projects_table)
+        .where(ownedProject)
+        .limit(1);
+
+      if (!existingProject) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Project not found" });
+      }
+
+      const currentRepoUrl = existingProject.repo_url?.trim() ?? "";
 
       if (input.name !== undefined) {
         updateValues.name = input.name.trim();
@@ -361,8 +439,23 @@ export const projectsRouter = createTRPCRouter({
         updateValues.description = input.description.trim() || null;
       }
 
-      if (input.github_url !== undefined) {
-        updateValues.github_url = input.github_url;
+      if (input.repo_url !== undefined) {
+        updateValues.repo_url = input.repo_url.trim();
+      }
+
+      const nextRepoUrl =
+        updateValues.repo_url ?? currentRepoUrl;
+
+      if (input.include_readme !== undefined) {
+        updateValues.include_readme = resolveIncludeReadme(
+          nextRepoUrl,
+          input.include_readme,
+        );
+      } else if (
+        input.repo_url !== undefined &&
+        !isGithubRepoUrl(nextRepoUrl)
+      ) {
+        updateValues.include_readme = false;
       }
 
       if (input.project_url !== undefined) {
@@ -386,12 +479,7 @@ export const projectsRouter = createTRPCRouter({
         await db
           .update(projects_table)
           .set(updateValues)
-          .where(
-            and(
-              eq(projects_table.id, input.projectId),
-              eq(projects_table.user_id, foundUser.id),
-            ),
-          );
+          .where(ownedProject);
       } catch (error: unknown) {
         if (isDuplicateProjectNameError(error)) {
           throw new TRPCError({

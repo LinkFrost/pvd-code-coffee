@@ -220,14 +220,16 @@ project catalog and detail pages are publicly viewable.
 
 ### Creating and managing a project
 
-Clerk's GitHub OAuth connection is used to obtain an access token and load the
-signed-in user's repositories from the GitHub API. A project stores:
+When creating a project, members choose a repository source. **GitHub** uses
+Clerk's GitHub OAuth connection to load the signed-in user's repositories from
+the GitHub API. **Other Source** accepts any repository URL entered manually.
+A project stores:
 
-- The owner and GitHub repository id
-- The repository URL
+- The repository URL (`repo_url`)
+- Whether to embed the GitHub README on the project page (`include_readme`, GitHub only)
 - An optional deployed project URL
 - A unique project name
-- A description
+- A Markdown description
 - One or more tags
 - A status
 - Created and updated timestamps
@@ -244,8 +246,9 @@ the project's local owner before changing data.
 `/projects` provides a searchable and filterable catalog. Visitors can filter
 by tags and status and sort by updated date, created date, or name.
 
-`/projects/[projectName]` displays the project details. If a GitHub repository
-URL is present, the server fetches its README through the GitHub API and caches
+`/projects/[projectName]` displays the project details, including the Markdown
+description. When the owner opted in (`include_readme`) and the repository URL
+is on GitHub, the server fetches the README through the GitHub API and caches
 the response for one hour. A member's projects also appear on their public
 profile.
 

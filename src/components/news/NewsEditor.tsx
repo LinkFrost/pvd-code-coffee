@@ -1,10 +1,13 @@
 "use client";
 
-import type { MDXEditorMethods } from "@mdxeditor/editor";
 import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { ForwardRefEditor } from "../mdx/ForwardRedEditor";
+import {
+  MarkdownEditorField,
+  readMarkdown,
+  type MarkdownEditorFieldHandle,
+} from "~/components/mdx/MarkdownEditorField";
 import { NewsPostContent } from "./NewsPostContent";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -46,7 +49,7 @@ export function NewsEditor({ post }: NewsEditorProps) {
 
   const utils = api.useUtils();
 
-  const editorRef = useRef<MDXEditorMethods>(null);
+  const editorRef = useRef<MarkdownEditorFieldHandle>(null);
   const previewId = useId();
 
   const [title, setTitle] = useState(post?.title ?? "");
@@ -83,7 +86,7 @@ export function NewsEditor({ post }: NewsEditorProps) {
     titleStatus === "taken";
 
   const readContent = () =>
-    previewContent ?? editorRef.current?.getMarkdown() ?? content;
+    previewContent ?? readMarkdown(editorRef, content);
 
   const checkTitleAvailability = async () => {
     const trimmedTitle = title.trim();
@@ -326,16 +329,14 @@ export function NewsEditor({ post }: NewsEditorProps) {
           </Button>
         </div>
 
-        <div
-          hidden={isPreviewing}
-          className="min-h-96 overflow-hidden border-y border-neutral-200"
-        >
-          <ForwardRefEditor
+        <div hidden={isPreviewing}>
+          <MarkdownEditorField
             ref={editorRef}
             markdown={post?.content ?? ""}
-            contentEditableClassName="news-article-content"
             onChange={setContent}
             readOnly={isWorking}
+            editorClassName="overflow-hidden border-y border-neutral-200"
+            minHeightClassName="min-h-96"
           />
         </div>
         <div

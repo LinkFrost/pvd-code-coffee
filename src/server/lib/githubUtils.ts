@@ -1,49 +1,22 @@
-const parseGithubOwnerRepo = (
-  url: string,
-): { owner: string; repo: string } | null => {
-  try {
-    const u = new URL(url);
+import { parseGithubOwnerRepo } from "~/utils/githubRepoUrl";
 
-    if (u.hostname !== "github.com" && u.hostname !== "www.github.com") {
-      return null;
-    }
-
-    const parts = u.pathname.replace(/\/$/, "").split("/").filter(Boolean);
-
-    if (parts.length < 2) {
-      return null;
-    }
-
-    const owner = parts[0];
-    const repoSegment = parts[1];
-
-    if (!owner || !repoSegment) {
-      return null;
-    }
-    return {
-      owner,
-      repo: repoSegment.replace(/\.git$/i, ""),
-    };
-  } catch {
-    return null;
-  }
-};
+export { parseGithubOwnerRepo } from "~/utils/githubRepoUrl";
 
 /**
  * Fetches README.md via the GitHub API, which resolves the default branch
  * automatically in a single request.
  */
 export const fetchProjectReadme = async (
-  githubUrl: string | null | undefined,
+  repoUrl: string | null | undefined,
 ): Promise<string | null> => {
-  if (!githubUrl?.trim()) {
-    console.log("[project readme] skipped: no github url");
+  if (!repoUrl?.trim()) {
+    console.log("[project readme] skipped: no repo url");
     return null;
   }
 
-  const parsed = parseGithubOwnerRepo(githubUrl.trim());
+  const parsed = parseGithubOwnerRepo(repoUrl.trim());
   if (!parsed) {
-    console.log("[project readme] could not parse url", { githubUrl });
+    console.log("[project readme] could not parse url", { repoUrl });
     return null;
   }
 
@@ -58,7 +31,7 @@ export const fetchProjectReadme = async (
 
   if (!res.ok) {
     console.log("[project readme] not found", {
-      githubUrl,
+      repoUrl,
       owner: parsed.owner,
       repo: parsed.repo,
       status: res.status,
@@ -70,7 +43,7 @@ export const fetchProjectReadme = async (
   const text = await res.text();
 
   console.log("[project readme] fetched", {
-    githubUrl,
+    repoUrl,
     bytes: text.length,
   });
 

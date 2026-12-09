@@ -21,11 +21,6 @@ export type ProjectTagsComboboxProps = {
   onChange: (next: string[]) => void;
   options: readonly string[];
   placeholder?: string;
-  /**
-   * Set `true` inside Radix **modal** `Dialog` so the popup portals into the field
-   * wrapper (inside the dialog) and receives pointer events.
-   */
-  inModalDialog?: boolean;
 };
 
 /**
@@ -37,7 +32,6 @@ export function ProjectTagsCombobox({
   onChange,
   options,
   placeholder = "Search tags…",
-  inModalDialog = false,
 }: ProjectTagsComboboxProps) {
   /**
    * Base UI measures `RefObject.current` in an effect that does not re-run when the
@@ -81,13 +75,8 @@ export function ProjectTagsCombobox({
           sideOffset={4}
           align="start"
           anchor={fieldAnchor}
-          portalContainer={
-            inModalDialog && fieldAnchor ? fieldAnchor : undefined
-          }
           collisionBoundary={
-            inModalDialog || typeof document === "undefined"
-              ? undefined
-              : document.body
+            typeof document === "undefined" ? undefined : document.body
           }
           className="border border-neutral-200 bg-white font-din text-neutral-950 shadow-md ring-0 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-50"
         >

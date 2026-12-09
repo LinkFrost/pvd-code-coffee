@@ -3,9 +3,11 @@ import { ExternalLink, Github } from "lucide-react";
 
 import {
   type ProjectStatus,
+  plainTextFromMarkdown,
   projectStatusBadgeClassName,
   projectTagBadgeClassName,
 } from "~/utils/projectUtils";
+import { isGithubRepoUrl } from "~/utils/githubRepoUrl";
 import { cn } from "~/utils/tailwindUtils";
 import { Badge } from "~/components/ui/badge";
 import {
@@ -22,7 +24,7 @@ type ProjectCardProps = {
   name: string | null;
   description: string | null;
   projectUrl?: string | null;
-  githubUrl: string | null;
+  repoUrl: string | null;
   creatorName: string;
   createdOn: Date;
   updatedOn: Date;
@@ -36,7 +38,7 @@ export function ProjectCard({
   name,
   description,
   projectUrl,
-  githubUrl,
+  repoUrl,
   creatorName,
   createdOn,
   updatedOn,
@@ -47,10 +49,11 @@ export function ProjectCard({
 
   const projectHref = `/projects/${encodeURIComponent(projectName)}`;
 
-  const previewDescription =
-    description?.trim() && description.length > 120
-      ? `${description.slice(0, 120)}...`
-      : (description?.trim() ?? "No description yet.");
+  const plainDescription = description?.trim()
+    ? plainTextFromMarkdown(description)
+    : "";
+
+  const previewDescription = plainDescription || "No description yet.";
 
   const shownTags = tags.slice(0, VISIBLE_TAGS);
   const extraCount = Math.max(0, tags.length - VISIBLE_TAGS);
@@ -130,15 +133,19 @@ export function ProjectCard({
               </Link>
             )}
 
-            {githubUrl && (
+            {repoUrl?.trim() && (
               <Link
-                href={githubUrl}
+                href={repoUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-neutral-600 hover:text-blue-600"
               >
-                <Github className="h-6 w-6" />
-                <span className="sr-only">GitHub</span>
+                {isGithubRepoUrl(repoUrl) ? (
+                  <Github className="h-6 w-6" />
+                ) : (
+                  <ExternalLink className="h-6 w-6" />
+                )}
+                <span className="sr-only">Repository</span>
               </Link>
             )}
           </div>

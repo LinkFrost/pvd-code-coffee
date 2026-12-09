@@ -1,9 +1,11 @@
 import { auth } from "@clerk/nextjs/server";
+import { PlusIcon } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 
-import { NewProjectDialog } from "~/components/projects/NewProjectDialog";
 import { ProjectsCatalog } from "~/components/projects/ProjectsCatalog";
+import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { api, apiResult, HydrateClient } from "~/trpc/server";
 
@@ -50,8 +52,13 @@ export default async function Projects() {
             <div className="flex items-center justify-between gap-4">
               <h2 className="font-din text-3xl font-semibold">All Projects</h2>
 
-              {showNewProject && currentUsername && (
-                <NewProjectDialog username={currentUsername} />
+              {showNewProject && (
+                <Button asChild variant="cncDefault">
+                  <Link href="/projects/editor/new">
+                    <PlusIcon className="size-4" />
+                    New Project
+                  </Link>
+                </Button>
               )}
             </div>
 

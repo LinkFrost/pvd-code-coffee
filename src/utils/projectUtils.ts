@@ -156,6 +156,29 @@ export function projectStatusBadgeClassName(status: ProjectStatus): string {
   return projectStatusBadgeClasses[status];
 }
 
+/** Plain-text excerpt for cards and metadata from markdown descriptions. */
+export function plainTextFromMarkdown(markdown: string, maxLength = 120): string {
+  const stripped = markdown
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`[^`]*`/g, " ")
+    .replace(/!\[[^\]]*]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]*)]\([^)]*\)/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/[*_~>/]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!stripped) {
+    return "";
+  }
+
+  if (stripped.length <= maxLength) {
+    return stripped;
+  }
+
+  return `${stripped.slice(0, maxLength)}...`;
+}
+
 export function projectTagBadgeClassName(tag: string): string {
   const key = tag.trim();
   const mapped =

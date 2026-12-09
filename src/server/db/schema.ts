@@ -3,6 +3,7 @@ import {
   bigint,
   text,
   timestamp,
+  boolean,
   index,
   singlestoreTableCreator,
 } from "drizzle-orm/singlestore-core";
@@ -41,8 +42,8 @@ export const projects_table = createTable(
   {
     id: int("id").primaryKey().autoincrement(),
     user_id: bigint({ mode: "bigint" }),
-    github_id: int("github_id"),
-    github_url: text(),
+    repo_url: text(),
+    include_readme: boolean("include_readme").notNull().default(false),
     project_url: text(),
     name: text(),
     description: text(),
@@ -53,7 +54,6 @@ export const projects_table = createTable(
   },
   (table) => [
     index("user_id_index").on(table.user_id),
-    index("github_id_index").on(table.github_id),
     index("name_index").on(table.name),
   ],
 );
