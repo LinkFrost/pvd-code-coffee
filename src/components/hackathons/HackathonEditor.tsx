@@ -201,7 +201,7 @@ export const HackathonEditor = ({ initial }: { initial?: EventPage }) => {
       </header>
 
       <div className="bg-gray-100">
-        <div className="responsiveContainer max-w-4xl space-y-5 py-10">
+        <div className="responsiveContainer space-y-5 py-10">
           <form
             onSubmit={(e) => void onSubmit(e)}
             className="space-y-4 rounded-lg border bg-white p-5"
