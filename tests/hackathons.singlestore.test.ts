@@ -7,6 +7,7 @@ import mysql, {
 import {
   hackathonMigrationStatements,
   migrateHackathons,
+  migrateManualPhases,
 } from "../scripts/migrate-hackathons.mjs";
 
 const { prefix, mockAuth, liveDev } = vi.hoisted(() => {
@@ -69,6 +70,89 @@ const makeCaller = async () => {
 const as = (userId: string | null, role = "member") =>
   mockAuth.mockResolvedValue({ userId, sessionClaims: { metadata: { role } } });
 
+it.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
+  "changes phases only through admin actions using one disposable table",
+  async () => {
+    pool = connect();
+    const table = `${prefix}_hackathon_events`;
+    const connection = await pool.getConnection();
+    try {
+      const [legacy] = await hackathonMigrationStatements(prefix);
+      await connection.query(legacy!);
+      await migrateManualPhases(connection, prefix);
+      const { hackathons } = await makeCaller();
+      as("admin", "admin");
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const now = new Date("2026-03-01T10:00:00Z");
+      vi.setSystemTime(now);
+      const details = {
+        title: "Coffee Hacks",
+        description: "Build together",
+        location: "Providence",
+        event_at: now,
+        submissions_scheduled_end_at: new Date("2026-02-01T00:00:00Z"),
+        voting_scheduled_start_at: new Date("2026-04-01T00:00:00Z"),
+      };
+      const { id: eventId } = await hackathons.create(details);
+      const start = () =>
+        hackathons.setPhase({ eventId, phase: "submissions", action: "start" });
+      const end = () =>
+        hackathons.setPhase({ eventId, phase: "submissions", action: "end" });
+      const vote = () =>
+        hackathons.setPhase({ eventId, phase: "voting", action: "start" });
+
+      expect(await hackathons.get({ eventId })).toMatchObject({
+        submissions: { started: false, closed: false },
+        voting: { started: false, closed: false },
+      });
+      as("member");
+      await expect(start()).rejects.toMatchObject({ code: "FORBIDDEN" });
+      as("admin", "admin");
+      await expect(vote()).rejects.toMatchObject({ code: "CONFLICT" });
+      await expect(end()).rejects.toMatchObject({ code: "CONFLICT" });
+      await start();
+      await expect(vote()).rejects.toMatchObject({ code: "CONFLICT" });
+      await end();
+      await vote();
+      await expect(hackathons.results({ eventId })).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
+      expect(await hackathons.get({ eventId })).toMatchObject({
+        event: {
+          submissions_actual_start_at: now,
+          submissions_actual_end_at: now,
+          voting_actual_start_at: now,
+          voting_actual_end_at: null,
+        },
+        voting: { open: true },
+      });
+      await hackathons.setPhase({ eventId, phase: "voting", action: "end" });
+      await hackathons.update({
+        eventId,
+        details: { ...details, submissions_scheduled_end_at: null },
+      });
+      expect(await hackathons.get({ eventId })).toMatchObject({
+        event: {
+          submissions_scheduled_end_at: null,
+          submissions_actual_end_at: now,
+          voting_actual_end_at: now,
+        },
+        voting: { started: true, closed: true, open: false },
+      });
+      await expect(vote()).rejects.toMatchObject({ code: "CONFLICT" });
+    } finally {
+      vi.useRealTimers();
+      try {
+        await connection.query(`DROP TABLE IF EXISTS \`${table}\``);
+      } finally {
+        connection.release();
+        await pool.end();
+      }
+    }
+  },
+  60_000,
+);
+
 describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
   "hackathons on SingleStore",
   () => {
@@ -125,7 +209,7 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
       ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
       as("captain", "member");
       await expect(
-        hackathons.setPhase({ eventId, phase: "voting", action: "close" }),
+        hackathons.setPhase({ eventId, phase: "voting", action: "end" }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
       await expect(
         hackathons.setPlacement({ eventId, teamId, placement: 1 }),
@@ -217,10 +301,10 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
         location: "Providence",
         description: "# Build",
         event_at: new Date("2026-03-01T10:00:00Z"),
-        submissions_start_at: new Date("2026-03-01T10:00:00Z"),
-        submissions_end_at: new Date("2026-03-01T12:00:00Z"),
-        voting_start_at: new Date("2026-03-01T12:00:00Z"),
-        voting_end_at: new Date("2026-03-01T14:00:00Z"),
+        submissions_scheduled_start_at: new Date("2026-03-01T10:00:00Z"),
+        submissions_scheduled_end_at: new Date("2026-03-01T12:00:00Z"),
+        voting_scheduled_start_at: new Date("2026-03-01T17:00:00Z"),
+        voting_scheduled_end_at: new Date("2026-03-01T18:00:00Z"),
       };
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date("2026-03-01T09:00:00Z"));
@@ -231,27 +315,50 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
       as("admin", "admin");
       const { id: eventId } = await hackathons.create(details);
       const { id: otherEvent } = await hackathons.create({
-        ...details,
         title: "Another hackathon",
+        description: details.description,
+        location: details.location,
+        event_at: details.event_at,
+      });
+      expect(
+        (await hackathons.get({ eventId: otherEvent })).event,
+      ).toMatchObject({
+        submissions_scheduled_start_at: null,
+        voting_scheduled_end_at: null,
       });
       await expect(
-        hackathons.setPhase({ eventId, phase: "voting", action: "enable" }),
+        hackathons.setPhase({ eventId, phase: "voting", action: "start" }),
       ).rejects.toMatchObject({ code: "CONFLICT" });
-      await hackathons.setPhase({
-        eventId,
-        phase: "submissions",
-        action: "enable",
-      });
-      await hackathons.setPhase({
-        eventId: otherEvent,
-        phase: "submissions",
-        action: "enable",
-      });
+      await expect(
+        hackathons.setPhase({ eventId, phase: "submissions", action: "end" }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
       as("captain");
       await expect(
         hackathons.createTeam({ eventId, name: "Team A", memberIds: [] }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
-      vi.setSystemTime(details.submissions_start_at);
+      as("admin", "admin");
+      const startSubmissions = () =>
+        hackathons.setPhase({
+          eventId,
+          phase: "submissions",
+          action: "start",
+        });
+      const starts = await Promise.allSettled([
+        startSubmissions(),
+        startSubmissions(),
+      ]);
+      expect(
+        starts.filter(({ status }) => status === "fulfilled"),
+      ).toHaveLength(1);
+      expect(
+        (await hackathons.get({ eventId })).event.submissions_actual_start_at,
+      ).toEqual(new Date("2026-03-01T09:00:00Z"));
+      await hackathons.setPhase({
+        eventId: otherEvent,
+        phase: "submissions",
+        action: "start",
+      });
+      as("captain");
       const team = await hackathons.createTeam({
         eventId,
         name: "Team A",
@@ -341,6 +448,8 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
 
       as("other");
+      // The scheduled cutoff does not end submissions.
+      vi.setSystemTime(new Date("2026-03-01T13:00:00Z"));
       await expect(
         hackathons.createTeam({ eventId, name: "new name", memberIds: [] }),
       ).rejects.toMatchObject({ code: "CONFLICT" });
@@ -378,25 +487,31 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
       await hackathons.setPhase({
         eventId,
         phase: "submissions",
-        action: "close",
+        action: "end",
       });
-      await hackathons.setPhase({ eventId, phase: "voting", action: "enable" });
       await expect(
         hackathons.setPhase({
           eventId,
           phase: "submissions",
-          action: "enable",
+          action: "start",
         }),
       ).rejects.toMatchObject({ code: "CONFLICT" });
-      await expect(
-        hackathons.update({
-          eventId,
-          details: {
-            ...details,
-            submissions_end_at: new Date("2026-03-01T11:00:00Z"),
-          },
-        }),
-      ).rejects.toMatchObject({ code: "CONFLICT" });
+      const newScheduleEnd = new Date("2026-03-01T11:00:00Z");
+      await hackathons.update({
+        eventId,
+        details: {
+          ...details,
+          title: "Renamed event",
+          submissions_scheduled_end_at: newScheduleEnd,
+        },
+      });
+      expect(await hackathons.get({ eventId })).toMatchObject({
+        event: {
+          submissions_scheduled_end_at: newScheduleEnd,
+          submissions_actual_end_at: new Date("2026-03-01T13:00:00Z"),
+        },
+        submissions: { closed: true },
+      });
       as("captain");
       await expect(
         hackathons.saveSubmission({
@@ -409,12 +524,18 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
       await expect(
         hackathons.castVote({ eventId, teamId: other.id }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
-      vi.setSystemTime(details.voting_start_at);
+      as("admin", "admin");
+      await hackathons.setPhase({ eventId, phase: "voting", action: "start" });
+      expect(
+        (await hackathons.get({ eventId })).event.voting_actual_start_at,
+      ).toEqual(new Date("2026-03-01T13:00:00Z"));
+      as("captain");
       await expect(
         hackathons.castVote({ eventId, teamId: team.id }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
       await hackathons.castVote({ eventId, teamId: other.id });
       as("account-without-synced-profile");
+      vi.setSystemTime(new Date("2026-03-01T19:00:00Z"));
       const ballots = await Promise.allSettled(
         [0, 1].map(() => hackathons.castVote({ eventId, teamId: other.id })),
       );
@@ -425,7 +546,10 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
         code: "FORBIDDEN",
       });
       as("admin", "admin");
-      await hackathons.setPhase({ eventId, phase: "voting", action: "close" });
+      await hackathons.setPhase({ eventId, phase: "voting", action: "end" });
+      expect(
+        (await hackathons.get({ eventId })).event.voting_actual_end_at,
+      ).toEqual(new Date("2026-03-01T19:00:00Z"));
       expect(
         (await hackathons.results({ eventId })).map(({ votes }) => votes),
       ).toEqual([2, 0, 0]);
@@ -453,7 +577,7 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
           ({ teamId }) => teamId === other.id,
         )?.placement,
       ).toBe(1);
-    }, 45_000);
+    }, 90_000);
   },
 );
 
@@ -486,15 +610,15 @@ it.skipIf(!liveDev)(
         description: "Temporary integration test event.",
         location: "Development database",
         event_at: new Date(now),
-        submissions_start_at: new Date(now - 60_000),
-        submissions_end_at: new Date(now + 600_000),
-        voting_start_at: new Date(now + 600_000),
-        voting_end_at: new Date(now + 1_200_000),
+        submissions_scheduled_start_at: new Date(now - 60_000),
+        submissions_scheduled_end_at: new Date(now + 600_000),
+        voting_scheduled_start_at: new Date(now + 600_000),
+        voting_scheduled_end_at: new Date(now + 1_200_000),
       }));
       await hackathons.setPhase({
         eventId,
         phase: "submissions",
-        action: "enable",
+        action: "start",
       });
       as(account);
       const { id: teamId } = await hackathons.createTeam({

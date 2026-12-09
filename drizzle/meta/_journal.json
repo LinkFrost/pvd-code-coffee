@@ -57,6 +57,13 @@
       "when": 1796796559688,
       "tag": "0007_bigint_project_ids",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "1",
+      "when": 1796844860190,
+      "tag": "0008_manual_hackathon_phases",
+      "breakpoints": true
     }
   ]
 }

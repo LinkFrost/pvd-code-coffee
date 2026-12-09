@@ -62,6 +62,52 @@ export const migrateProjectIds = async (connection, prefix) => {
 };
 
 /** @param {import("mysql2/promise").Connection} connection @param {string} prefix */
+export const migrateManualPhases = async (connection, prefix) => {
+  const statements = await migrationStatements(
+    prefix,
+    "0008_manual_hackathon_phases.sql",
+  );
+  const [rows] = await connection.query(
+    "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?",
+    [`${prefix}_hackathon_events`],
+  );
+  const columns = new Set(
+    /** @type {import("mysql2/promise").RowDataPacket[]} */ (rows).map(
+      (row) => row.COLUMN_NAME,
+    ),
+  );
+
+  for (const statement of statements) {
+    const add = /ADD COLUMN `(\w+)`/.exec(statement)?.[1];
+    const rename = /CHANGE `(\w+)` `(\w+)`/.exec(statement);
+    const legacy = /WHEN `(\w+_enabled)` AND/.exec(statement)?.[1];
+    const drop = /DROP COLUMN `(\w+)`/.exec(statement)?.[1];
+    if (add) {
+      if (!columns.has(add)) {
+        await connection.query(statement);
+        columns.add(add);
+      }
+    } else if (rename?.[1] && rename[2]) {
+      if (!columns.has(rename[2])) {
+        await connection.query(statement);
+        columns.delete(rename[1]);
+        columns.add(rename[2]);
+      }
+    } else if (legacy) {
+      // The first DROP removes this marker only after the backfill succeeds.
+      if (columns.has(legacy)) await connection.query(statement);
+    } else if (drop) {
+      if (columns.has(drop)) {
+        await connection.query(statement);
+        columns.delete(drop);
+      }
+    } else {
+      throw new Error("Unrecognized hackathon phase migration statement.");
+    }
+  }
+};
+
+/** @param {import("mysql2/promise").Connection} connection @param {string} prefix */
 export const migrateHackathons = async (connection, prefix) => {
   const statements = await hackathonMigrationStatements(prefix);
   const [columns] = await connection.query(
@@ -85,6 +131,7 @@ export const migrateHackathons = async (connection, prefix) => {
     await connection.query(statement);
   }
   await migrateProjectIds(connection, prefix);
+  await migrateManualPhases(connection, prefix);
 };
 
 if (

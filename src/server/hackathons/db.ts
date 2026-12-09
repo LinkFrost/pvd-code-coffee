@@ -37,7 +37,7 @@ export const getEvent = async (eventId: string) => {
 // SingleStore columnstores, including shared tiers that do not allow rowstores.
 export const withEvent = async <T>(
   eventId: string,
-  run: (tx: Transaction, event: HackathonEvent, now: Date) => Promise<T>,
+  run: (tx: Transaction, event: HackathonEvent) => Promise<T>,
 ) =>
   db.transaction(async (tx) => {
     await tx
@@ -55,11 +55,11 @@ export const withEvent = async <T>(
         code: "NOT_FOUND",
         message: "Hackathon not found.",
       });
-    return run(tx, event, new Date());
+    return run(tx, event);
   });
 
-export const requireSubmissions = (event: HackathonEvent, now: Date) => {
-  if (!getHackathonPhase(event, "submissions", now).open) {
+export const requireSubmissions = (event: HackathonEvent) => {
+  if (!getHackathonPhase(event, "submissions").open) {
     throw new TRPCError({
       code: "FORBIDDEN",
       message: "Submissions are not open.",

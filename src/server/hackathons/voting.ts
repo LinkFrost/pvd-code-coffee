@@ -69,8 +69,8 @@ export const votingProcedures = {
     }),
 
   castVote: signedInProcedure.input(teamInput).mutation(({ ctx, input }) =>
-    withEvent(input.eventId, async (tx, event, now) => {
-      if (!getHackathonPhase(event, "voting", now).open) {
+    withEvent(input.eventId, async (tx, event) => {
+      if (!getHackathonPhase(event, "voting").open) {
         throw new TRPCError({
           code: "FORBIDDEN",
           message: "Voting is not open.",
@@ -96,7 +96,7 @@ export const votingProcedures = {
 
   results: publicProcedure.input(eventInput).query(async ({ input }) => {
     const event = await getEvent(input.eventId);
-    const voting = getHackathonPhase(event, "voting", new Date());
+    const voting = getHackathonPhase(event, "voting");
     if (!voting.started || !voting.closed) {
       throw new TRPCError({
         code: "FORBIDDEN",
@@ -125,8 +125,8 @@ export const votingProcedures = {
       }),
     )
     .mutation(({ input }) =>
-      withEvent(input.eventId, async (tx, event, now) => {
-        const voting = getHackathonPhase(event, "voting", now);
+      withEvent(input.eventId, async (tx, event) => {
+        const voting = getHackathonPhase(event, "voting");
         if (!voting.started || !voting.closed)
           conflict("Award placements after voting closes.");
         await requireEntry(tx, event.id, input.teamId);

@@ -13,6 +13,7 @@ import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { api, type RouterOutputs } from "~/trpc/react";
 import {
+  formatHackathonDate,
   formatHackathonInput,
   hackathonEventSchema,
   hackathonPhases,
@@ -23,12 +24,17 @@ import { hackathonHref } from "~/utils/hackathonSubmission";
 type EventPage = RouterOutputs["hackathons"]["get"];
 
 const dateFields = [
-  ["event_at", "Event date and time"],
-  ["submissions_start_at", "Submissions start"],
-  ["submissions_end_at", "Submissions end"],
-  ["voting_start_at", "Voting starts"],
-  ["voting_end_at", "Voting ends"],
+  ["event_at", "Event date and time", true],
+  ["submissions_scheduled_start_at", "Scheduled submissions start", false],
+  ["submissions_scheduled_end_at", "Scheduled submissions end", false],
+  ["voting_scheduled_start_at", "Scheduled voting start", false],
+  ["voting_scheduled_end_at", "Scheduled voting end", false],
 ] as const;
+
+const phaseLabels = {
+  submissions: { start: "Open submissions", end: "Close submissions" },
+  voting: { start: "Start voting", end: "End voting" },
+};
 
 const PhaseControls = ({ initial }: { initial: EventPage }) => {
   const eventId = initial.event.id;
@@ -38,49 +44,49 @@ const PhaseControls = ({ initial }: { initial: EventPage }) => {
     { initialData: initial, refetchInterval: 10_000 },
   );
 
-  const update = api.hackathons.setPhase.useMutation();
   const utils = api.useUtils();
+  const update = api.hackathons.setPhase.useMutation({
+    onSettled: () => utils.hackathons.get.invalidate({ eventId }),
+  });
 
   return (
     <section className="space-y-4 rounded-lg border bg-white p-5">
       <h2 className="font-din text-2xl font-semibold">Phase controls</h2>
 
       <p className="text-sm">
-        Enabling a phase allows activity only during its saved time window.
-        Closing a phase early is final.
+        Phase changes take effect immediately. The published schedule does not
+        open or close submissions or voting.
       </p>
 
       {hackathonPhases.map((phase) => {
         const status = details.data[phase];
-        const label = phase === "submissions" ? "submissions" : "voting";
+        const start = details.data.event[`${phase}_actual_start_at`];
+        const end = details.data.event[`${phase}_actual_end_at`];
         const canManage =
           phase === "submissions" || details.data.submissions.closed;
-
-        const action = (action: "enable" | "close") =>
-          update.mutate(
-            { eventId, phase, action },
-            {
-              onSettled: () => {
-                void utils.hackathons.get.invalidate({ eventId });
-              },
-            },
-          );
+        const action = status.open ? "end" : "start";
 
         return (
           <div
             key={phase}
             className="flex flex-wrap items-center justify-between gap-2 border-t pt-3"
           >
-            <p className="capitalize">
-              <span className="font-semibold">{label}:</span>{" "}
-              {status.closed
-                ? "Closed"
-                : status.open
-                  ? "Open"
-                  : status.enabled
-                    ? "Scheduled"
-                    : "Not enabled"}
-            </p>
+            <div className="space-y-1">
+              <p>
+                <span className="font-semibold capitalize">{phase}:</span>{" "}
+                {status.closed ? "Closed" : status.open ? "Open" : "Not open"}
+              </p>
+              {start && (
+                <p className="text-sm text-neutral-600">
+                  Opened {formatHackathonDate(start)} ET
+                </p>
+              )}
+              {end && (
+                <p className="text-sm text-neutral-600">
+                  Closed {formatHackathonDate(end)} ET
+                </p>
+              )}
+            </div>
 
             {!canManage && !status.closed && (
               <p className="text-sm text-neutral-600">
@@ -89,28 +95,15 @@ const PhaseControls = ({ initial }: { initial: EventPage }) => {
             )}
 
             {canManage && !status.closed && (
-              <div className="flex flex-wrap gap-2">
-                {!status.enabled && (
-                  <Button
-                    size="sm"
-                    type="button"
-                    disabled={update.isPending}
-                    onClick={() => action("enable")}
-                  >
-                    Enable {label}
-                  </Button>
-                )}
-
-                <Button
-                  size="sm"
-                  variant="outline"
-                  type="button"
-                  disabled={update.isPending}
-                  onClick={() => action("close")}
-                >
-                  Close {label}
-                </Button>
-              </div>
+              <Button
+                size="sm"
+                variant={status.open ? "outline" : "default"}
+                type="button"
+                disabled={update.isPending}
+                onClick={() => update.mutate({ eventId, phase, action })}
+              >
+                {phaseLabels[phase][action]}
+              </Button>
             )}
           </div>
         );
@@ -144,22 +137,18 @@ export const HackathonEditor = ({ initial }: { initial?: EventPage }) => {
 
     const form = new FormData(e.currentTarget);
 
-    const dates = Object.fromEntries(
-      dateFields.map(([key]) => {
-        const value = form.get(key);
-        return [
-          key,
-          typeof value === "string" ? parseHackathonInput(value) : event?.[key],
-        ];
-      }),
-    );
-
-    const badDate = dateFields.find(([key]) => !dates[key]);
-    if (badDate) {
-      setError(
-        `${badDate[1]} must be a valid, unambiguous Eastern time. Choose a different time if it falls in a daylight saving transition.`,
-      );
-      return;
+    const dates: Record<string, Date | null> = {};
+    for (const [key, label, required] of dateFields) {
+      const value = form.get(key);
+      const date =
+        typeof value === "string" ? parseHackathonInput(value) : null;
+      if (!date && (required || value)) {
+        setError(
+          `${label} must be a valid, unambiguous Eastern time. Choose a different time if it falls in a daylight saving transition.`,
+        );
+        return;
+      }
+      dates[key] = date;
     }
 
     const validated = hackathonEventSchema.safeParse({
@@ -255,13 +244,12 @@ export const HackathonEditor = ({ initial }: { initial?: EventPage }) => {
                 Schedule (Eastern Time)
               </legend>
 
-              {dateFields.map(([key, label]) => {
-                const phase = key.startsWith("submissions_")
-                  ? initial?.submissions
-                  : key.startsWith("voting_")
-                    ? initial?.voting
-                    : undefined;
+              <p className="text-sm text-neutral-600 sm:col-span-2">
+                Submission and voting dates are optional and shown to attendees.
+              </p>
 
+              {dateFields.map(([key, label, required]) => {
+                const date = event?.[key];
                 return (
                   <div key={key} className="space-y-2">
                     <Label htmlFor={key}>{label}</Label>
@@ -270,15 +258,9 @@ export const HackathonEditor = ({ initial }: { initial?: EventPage }) => {
                       id={key}
                       name={key}
                       type="datetime-local"
-                      required
-                      disabled={
-                        phase
-                          ? phase.closed ||
-                            (phase.started && key.endsWith("_start_at"))
-                          : undefined
-                      }
+                      required={required}
                       defaultValue={
-                        event ? formatHackathonInput(event[key]) : undefined
+                        date ? formatHackathonInput(date) : undefined
                       }
                     />
                   </div>

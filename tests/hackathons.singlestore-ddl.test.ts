@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
 import mysql, { type RowDataPacket } from "mysql2/promise";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   hackathonMigrationStatements,
+  migrateManualPhases,
   migrateProjectIds,
 } from "../scripts/migrate-hackathons.mjs";
 
@@ -128,6 +129,96 @@ describe.skipIf(process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
       }
     }, 20_000);
 
+    it("preserves legacy schedules and status in place and resumes a partial migration", async () => {
+      const prefix = `qa_${randomBytes(4).toString("hex")}`;
+      const table = `${prefix}_hackathon_events`;
+      const [migration] = await hackathonMigrationStatements(prefix);
+      const connection = await connect();
+      const rows = async () => {
+        const [result] = await connection.query<RowDataPacket[]>(`
+          SELECT id,
+            CAST(submissions_scheduled_start_at AS CHAR) AS scheduledStart,
+            CAST(submissions_scheduled_end_at AS CHAR) AS scheduledEnd,
+            CAST(submissions_actual_start_at AS CHAR) AS submittedFrom,
+            CAST(submissions_actual_end_at AS CHAR) AS submittedUntil,
+            CAST(voting_actual_start_at AS CHAR) AS votedFrom,
+            CAST(voting_actual_end_at AS CHAR) AS votedUntil
+          FROM \`${table}\` ORDER BY id`);
+        return result;
+      };
+      try {
+        await connection.query(migration!);
+        await connection.query(`INSERT INTO \`${table}\` (
+          id, title, description, location, event_at,
+          submissions_start_at, submissions_end_at, submissions_enabled, submissions_closed_at,
+          voting_start_at, voting_end_at, voting_enabled, voting_closed_at
+        ) VALUES
+          ('active','Event','Description','Location','2000-01-01',
+            '2000-01-01','2099-01-01',true,NULL,'2099-01-01','2099-01-02',false,NULL),
+          ('completed','Event','Description','Location','2000-01-01',
+            '2000-01-01','2000-01-03',true,'2000-01-02','2000-01-03','2000-01-04',true,NULL),
+          ('pending','Event','Description','Location','2099-01-01',
+            '2099-01-01','2099-01-02',true,NULL,'2099-01-02','2099-01-03',false,NULL)`);
+        const query = connection.query.bind(connection);
+        const interrupt = vi.spyOn(connection, "query").mockImplementation(((
+          sql: string,
+          values?: unknown[],
+        ) => {
+          if (sql.includes("DROP COLUMN `submissions_start_at`")) {
+            return Promise.reject(new Error("Interrupted after backfill"));
+          }
+          return query(sql, values);
+        }) as typeof connection.query);
+        try {
+          await expect(migrateManualPhases(connection, prefix)).rejects.toThrow(
+            "Interrupted after backfill",
+          );
+        } finally {
+          interrupt.mockRestore();
+        }
+        await migrateManualPhases(connection, prefix);
+        expect(await rows()).toEqual([
+          {
+            id: "active",
+            scheduledStart: "2000-01-01 00:00:00",
+            scheduledEnd: "2099-01-01 00:00:00",
+            submittedFrom: "2000-01-01 00:00:00",
+            submittedUntil: null,
+            votedFrom: null,
+            votedUntil: null,
+          },
+          {
+            id: "completed",
+            scheduledStart: "2000-01-01 00:00:00",
+            scheduledEnd: "2000-01-03 00:00:00",
+            submittedFrom: "2000-01-01 00:00:00",
+            submittedUntil: "2000-01-02 00:00:00",
+            votedFrom: "2000-01-03 00:00:00",
+            votedUntil: "2000-01-04 00:00:00",
+          },
+          {
+            id: "pending",
+            scheduledStart: "2099-01-01 00:00:00",
+            scheduledEnd: "2099-01-02 00:00:00",
+            submittedFrom: null,
+            submittedUntil: null,
+            votedFrom: null,
+            votedUntil: null,
+          },
+        ]);
+        await connection.query(
+          `UPDATE \`${table}\` SET submissions_scheduled_start_at = NULL WHERE id = 'pending'`,
+        );
+        const afterEdit = await rows();
+        await migrateManualPhases(connection, prefix);
+        expect(await rows()).toEqual(afterEdit);
+        expect(afterEdit[2]?.scheduledStart).toBeNull();
+      } finally {
+        await connection.query(`DROP TABLE IF EXISTS \`${table}\``);
+        await connection.end();
+      }
+    }, 60_000);
+
     it("serializes concurrent event writes and rolls back a failed mutation", async () => {
       const prefix = `qa_${randomBytes(4).toString("hex")}`;
       const table = `${prefix}_hackathon_events`;
@@ -135,31 +226,32 @@ describe.skipIf(process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
       const first = await connect();
       const second = await connect();
       const lock = `UPDATE \`${table}\` SET mutation_version = mutation_version + 1 WHERE id = 'event'`;
-      const select = `SELECT mutation_version, submissions_enabled FROM \`${table}\` WHERE id = 'event'`;
+      const select = `SELECT mutation_version, submissions_actual_start_at IS NOT NULL AS started FROM \`${table}\` WHERE id = 'event'`;
       try {
         await first.query(migration!);
+        await migrateManualPhases(first, prefix);
         await first.query(`INSERT INTO \`${table}\` (
-        id,title,description,location,event_at,submissions_start_at,submissions_end_at,voting_start_at,voting_end_at
-      ) VALUES ('event','event','description','location',NOW(),NOW(),NOW(),NOW(),NOW())`);
+        id,title,description,location,event_at
+      ) VALUES ('event','event','description','location',NOW())`);
         await first.beginTransaction();
         await second.beginTransaction();
         await first.query(lock);
         const secondWrite = second.query(lock);
         await first.query(
-          `UPDATE \`${table}\` SET submissions_enabled = true WHERE id = 'event'`,
+          `UPDATE \`${table}\` SET submissions_actual_start_at = UTC_TIMESTAMP() WHERE id = 'event'`,
         );
         await first.commit();
         await secondWrite;
         const [current] = await second.query<RowDataPacket[]>(select);
         expect(current[0]).toMatchObject({
           mutation_version: 2,
-          submissions_enabled: 1,
+          started: 1,
         });
         await second.rollback();
         const [committed] = await first.query<RowDataPacket[]>(select);
         expect(committed[0]).toMatchObject({
           mutation_version: 1,
-          submissions_enabled: 1,
+          started: 1,
         });
       } finally {
         await second.rollback();
@@ -167,6 +259,6 @@ describe.skipIf(process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
         await first.query(`DROP TABLE IF EXISTS \`${table}\``);
         await Promise.all([first.end(), second.end()]);
       }
-    }, 20_000);
+    }, 60_000);
   },
 );

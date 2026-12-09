@@ -6,10 +6,10 @@ export type HackathonPhase = (typeof hackathonPhases)[number];
 
 export const hackathonScheduleSchema = z.object({
   event_at: z.date(),
-  submissions_start_at: z.date(),
-  submissions_end_at: z.date(),
-  voting_start_at: z.date(),
-  voting_end_at: z.date(),
+  submissions_scheduled_start_at: z.date().nullish(),
+  submissions_scheduled_end_at: z.date().nullish(),
+  voting_scheduled_start_at: z.date().nullish(),
+  voting_scheduled_end_at: z.date().nullish(),
 });
 
 export const hackathonEventSchema = hackathonScheduleSchema
@@ -21,37 +21,59 @@ export const hackathonEventSchema = hackathonScheduleSchema
   .superRefine((value, ctx) => {
     const addIssue = (path: keyof typeof value, message: string) =>
       ctx.addIssue({ code: "custom", path: [path], message });
-    if (value.submissions_start_at >= value.submissions_end_at) {
-      addIssue("submissions_end_at", "Submissions must end after they start.");
+    for (const phase of hackathonPhases) {
+      const start = value[`${phase}_scheduled_start_at`];
+      const endField = `${phase}_scheduled_end_at` as const;
+      const end = value[endField];
+      if (start && end && start >= end) {
+        addIssue(
+          endField,
+          `The scheduled ${phase} end must be after its start.`,
+        );
+      }
     }
-    if (value.voting_start_at >= value.voting_end_at) {
-      addIssue("voting_end_at", "Voting must end after it starts.");
-    }
-    if (value.voting_start_at < value.submissions_end_at) {
+    if (
+      value.voting_scheduled_start_at &&
+      value.submissions_scheduled_end_at &&
+      value.voting_scheduled_start_at < value.submissions_scheduled_end_at
+    ) {
       addIssue(
-        "voting_start_at",
-        "Voting must start at or after submissions end.",
+        "voting_scheduled_start_at",
+        "Schedule voting to start at or after submissions end.",
       );
     }
   });
 
-type Schedule = z.infer<typeof hackathonScheduleSchema> &
-  Record<`${HackathonPhase}_enabled`, boolean> &
-  Record<`${HackathonPhase}_closed_at`, Date | null>;
+type PhaseTimestamps = Record<
+  `${HackathonPhase}_actual_${"start" | "end"}_at`,
+  Date | null
+>;
+export const hackathonPhaseActions = ["start", "end"] as const;
 
 export const getHackathonPhase = (
-  event: Schedule,
+  event: PhaseTimestamps,
   phase: HackathonPhase,
-  now: Date,
 ) => {
-  const start = event[`${phase}_start_at`];
-  const end = event[`${phase}_end_at`];
-  const enabled = event[`${phase}_enabled`];
-  const closedAt = event[`${phase}_closed_at`];
-  const closed = closedAt !== null || now >= end;
-  const started =
-    enabled && now >= start && (closedAt === null || closedAt >= start);
-  return { start, end, enabled, started, closed, open: started && !closed };
+  const started = event[`${phase}_actual_start_at`] !== null;
+  const closed = event[`${phase}_actual_end_at`] !== null;
+  return { started, closed, open: started && !closed };
+};
+
+export const phaseTransitionError = (
+  event: PhaseTimestamps,
+  phase: HackathonPhase,
+  action: (typeof hackathonPhaseActions)[number],
+) => {
+  const status = getHackathonPhase(event, phase);
+  if (status.closed) return `The ${phase} phase is already closed.`;
+  if (phase === "voting" && !getHackathonPhase(event, "submissions").closed) {
+    return "Close submissions before starting voting.";
+  }
+  if (action === "start" && status.started)
+    return `The ${phase} phase is already open.`;
+  if (action === "end" && !status.started)
+    return `The ${phase} phase has not started yet.`;
+  return null;
 };
 
 const easternInput = new Intl.DateTimeFormat("sv-SE", {

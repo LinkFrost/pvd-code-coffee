@@ -22,7 +22,9 @@ import { votingProcedures } from "~/server/hackathons/voting";
 import {
   getHackathonPhase,
   hackathonEventSchema,
+  hackathonPhaseActions,
   hackathonPhases,
+  phaseTransitionError,
 } from "~/utils/hackathonSchedule";
 import {
   HACKATHON_SUBMISSION,
@@ -43,11 +45,10 @@ export const hackathonsRouter = createTRPCRouter({
 
   get: publicProcedure.input(eventInput).query(async ({ input }) => {
     const event = await getEvent(input.eventId);
-    const now = new Date();
     return {
       event,
-      submissions: getHackathonPhase(event, "submissions", now),
-      voting: getHackathonPhase(event, "voting", now),
+      submissions: getHackathonPhase(event, "submissions"),
+      voting: getHackathonPhase(event, "voting"),
     };
   }),
 
@@ -62,27 +63,7 @@ export const hackathonsRouter = createTRPCRouter({
   update: adminProcedure
     .input(eventInput.extend({ details: hackathonEventSchema }))
     .mutation(({ input }) =>
-      withEvent(input.eventId, async (tx, event, now) => {
-        for (const phase of hackathonPhases) {
-          const status = getHackathonPhase(event, phase, now);
-          const startChanged =
-            +status.start !== +input.details[`${phase}_start_at`];
-          const endChanged = +status.end !== +input.details[`${phase}_end_at`];
-          if (status.closed && (startChanged || endChanged)) {
-            conflict(
-              `The ${phase} dates cannot change after the phase closes.`,
-            );
-          }
-          if (status.started && startChanged) {
-            conflict(
-              `The ${phase} start time cannot change after the phase opens.`,
-            );
-          }
-          if (endChanged && +input.details[`${phase}_end_at`] <= +now) {
-            conflict(`The new ${phase} end must be in the future.`);
-          }
-        }
-
+      withEvent(input.eventId, async (tx, event) => {
         await tx
           .update(hackathon_events_table)
           .set(input.details)
@@ -125,30 +106,17 @@ export const hackathonsRouter = createTRPCRouter({
     .input(
       eventInput.extend({
         phase: z.enum(hackathonPhases),
-        action: z.enum(["enable", "close"]),
+        action: z.enum(hackathonPhaseActions),
       }),
     )
     .mutation(({ input }) =>
-      withEvent(input.eventId, async (tx, event, now) => {
+      withEvent(input.eventId, async (tx, event) => {
         const { phase, action } = input;
-        const status = getHackathonPhase(event, phase, now);
-        if (status.closed) conflict(`The ${phase} phase is already closed.`);
-        if (
-          phase === "voting" &&
-          !getHackathonPhase(event, "submissions", now).closed
-        ) {
-          conflict("Close submissions before enabling or closing voting.");
-        }
+        const error = phaseTransitionError(event, phase, action);
+        if (error) conflict(error);
         await tx
           .update(hackathon_events_table)
-          .set(
-            action === "enable"
-              ? { [`${phase}_enabled`]: true }
-              : {
-                  // A nullable timestamp (stored in UTC) makes early closure final.
-                  [`${phase}_closed_at`]: now,
-                },
-          )
+          .set({ [`${phase}_actual_${action}_at`]: new Date() })
           .where(eq(hackathon_events_table.id, event.id));
         return { id: event.id };
       }),

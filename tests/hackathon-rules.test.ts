@@ -4,6 +4,7 @@ import {
   getHackathonPhase,
   hackathonEventSchema,
   parseHackathonInput,
+  phaseTransitionError,
 } from "~/utils/hackathonSchedule";
 import {
   hackathonSubmissionSchema,
@@ -15,14 +16,14 @@ const start = new Date("2026-10-10T12:00:00Z");
 const end = new Date("2026-10-10T14:00:00Z");
 const votingEnd = new Date("2026-10-11T00:00:00Z");
 const event = {
-  submissions_start_at: start,
-  submissions_end_at: end,
-  submissions_enabled: true,
-  submissions_closed_at: null,
-  voting_start_at: end,
-  voting_end_at: votingEnd,
-  voting_enabled: false,
-  voting_closed_at: null,
+  submissions_scheduled_start_at: start,
+  submissions_scheduled_end_at: end,
+  submissions_actual_start_at: null,
+  submissions_actual_end_at: null,
+  voting_scheduled_start_at: end,
+  voting_scheduled_end_at: votingEnd,
+  voting_actual_start_at: null,
+  voting_actual_end_at: null,
   event_at: start,
   description: "# Build together",
   location: "Providence",
@@ -30,57 +31,81 @@ const event = {
 };
 
 describe("hackathon schedules", () => {
-  it("uses an inclusive opening and exclusive closing, and requires admin enablement", () => {
-    expect(
-      getHackathonPhase(event, "submissions", new Date(+start - 1)).open,
-    ).toBe(false);
-    expect(getHackathonPhase(event, "submissions", start).open).toBe(true);
-    expect(
-      getHackathonPhase(event, "submissions", new Date(+end - 1)).open,
-    ).toBe(true);
-    expect(getHackathonPhase(event, "submissions", end)).toMatchObject({
-      open: false,
-      closed: true,
-    });
-    expect(getHackathonPhase(event, "voting", end)).toMatchObject({
-      open: false,
+  it("uses only actual action timestamps, regardless of the published schedule", () => {
+    expect(getHackathonPhase(event, "submissions")).toEqual({
       started: false,
+      closed: false,
+      open: false,
+    });
+    const open = { ...event, submissions_actual_start_at: new Date(+end + 1) };
+    expect(getHackathonPhase(open, "submissions")).toEqual({
+      started: true,
+      closed: false,
+      open: true,
     });
     expect(
       getHackathonPhase(
-        { ...event, voting_enabled: true },
-        "voting",
-        votingEnd,
+        { ...open, submissions_actual_end_at: votingEnd },
+        "submissions",
       ),
-    ).toMatchObject({ open: false, started: true, closed: true });
+    ).toEqual({ started: true, closed: true, open: false });
   });
 
-  it("distinguishes a cancelled round from a completed round", () => {
-    const voting = { ...event, voting_enabled: true };
+  it("requires the four admin actions in order and disallows repeats", () => {
+    expect(phaseTransitionError(event, "submissions", "end")).toMatch(
+      /not started/,
+    );
+    expect(phaseTransitionError(event, "voting", "start")).toMatch(
+      /Close submissions/,
+    );
+    expect(phaseTransitionError(event, "submissions", "start")).toBeNull();
+    const open = { ...event, submissions_actual_start_at: start };
+    expect(phaseTransitionError(open, "submissions", "start")).toMatch(
+      /already open/,
+    );
+    expect(phaseTransitionError(open, "voting", "start")).toMatch(
+      /Close submissions/,
+    );
+    expect(phaseTransitionError(open, "submissions", "end")).toBeNull();
+    const closed = { ...open, submissions_actual_end_at: end };
+    expect(phaseTransitionError(closed, "submissions", "start")).toMatch(
+      /already closed/,
+    );
+    expect(phaseTransitionError(closed, "voting", "end")).toMatch(
+      /not started/,
+    );
+    expect(phaseTransitionError(closed, "voting", "start")).toBeNull();
+    const voting = { ...closed, voting_actual_start_at: end };
+    expect(phaseTransitionError(voting, "voting", "end")).toBeNull();
     expect(
-      getHackathonPhase(
-        { ...voting, voting_closed_at: start },
+      phaseTransitionError(
+        { ...voting, voting_actual_end_at: votingEnd },
         "voting",
-        votingEnd,
+        "start",
       ),
-    ).toMatchObject({ open: false, started: false, closed: true });
-    expect(
-      getHackathonPhase(
-        { ...voting, voting_closed_at: end },
-        "voting",
-        votingEnd,
-      ),
-    ).toMatchObject({ open: false, started: true, closed: true });
+    ).toMatch(/already closed/);
   });
 
-  it("rejects overlapping or empty windows", () => {
+  it("allows missing schedule dates and validates the ordering of supplied dates", () => {
     expect(hackathonEventSchema.safeParse(event).success).toBe(true);
     expect(
-      hackathonEventSchema.safeParse({ ...event, voting_start_at: start })
-        .success,
+      hackathonEventSchema.safeParse({
+        event_at: start,
+        title: event.title,
+        description: event.description,
+        location: event.location,
+        voting_scheduled_end_at: null,
+      }).success,
+    ).toBe(true);
+    expect(
+      hackathonEventSchema.safeParse({
+        ...event,
+        voting_scheduled_start_at: start,
+      }).success,
     ).toBe(false);
     expect(
-      hackathonEventSchema.safeParse({ ...event, voting_end_at: end }).success,
+      hackathonEventSchema.safeParse({ ...event, voting_scheduled_end_at: end })
+        .success,
     ).toBe(false);
   });
 

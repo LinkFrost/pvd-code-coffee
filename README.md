@@ -156,9 +156,14 @@ quota. The migration runner uses the `NODE_ENV` table prefix and can be rerun
 after a partial schema change.
 
 For databases that already have Hackathons, use the same runner to widen the
-team's submission link to `BIGINT` without rebuilding tables. Pause submission
-writes during this upgrade. Use `db:push` for fresh databases, not to apply
-this type change to an existing one.
+team's submission link to `BIGINT` and separate published schedules from
+manual phase timestamps without adding tables. Pause hackathon writes during
+the upgrade. Use `db:push` for fresh databases, not to upgrade existing tables.
+
+The phase migration preserves published dates and recorded closures. The old
+schema did not record when admins enabled a phase, so the migration uses the
+scheduled boundary for phases that had already started or closed automatically.
+Phases that had not started yet must be opened manually after the upgrade.
 
 ```bash
 # Local development; use NODE_ENV=production with production credentials for rollout.

@@ -17,7 +17,6 @@ import {
   hackathonSubmissionSchema,
   submissionTags,
 } from "~/utils/hackathonSubmission";
-import { getHackathonPhase } from "~/utils/hackathonSchedule";
 import { projectIdInput } from "~/utils/projectId";
 import {
   parseProjectTags,
@@ -271,7 +270,7 @@ export const participationProcedures = {
   findMembers: signedInProcedure
     .input(eventInput.extend({ query: z.string().trim().min(2).max(80) }))
     .query(async ({ ctx, input }) => {
-      requireSubmissions(await getEvent(input.eventId), new Date());
+      requireSubmissions(await getEvent(input.eventId));
       const filter = input.query.toLowerCase();
       const rows = await db
         .select({
@@ -304,8 +303,8 @@ export const participationProcedures = {
   createTeam: signedInProcedure
     .input(eventInput.extend({ name: teamName, memberIds: inviteesInput }))
     .mutation(({ ctx, input }) =>
-      withEvent(input.eventId, async (tx, event, now) => {
-        requireSubmissions(event, now);
+      withEvent(input.eventId, async (tx, event) => {
+        requireSubmissions(event);
         if (await getMembership(tx, event.id, ctx.clerkUserId))
           conflict("You already belong to a team.");
         const creator = await requireLocalProfile(tx, ctx.clerkUserId);
@@ -344,8 +343,8 @@ export const participationProcedures = {
   renameTeam: signedInProcedure
     .input(teamInput.extend({ name: teamName }))
     .mutation(({ ctx, input }) =>
-      withEvent(input.eventId, async (tx, event, now) => {
-        requireSubmissions(event, now);
+      withEvent(input.eventId, async (tx, event) => {
+        requireSubmissions(event);
         const team = await requireTeammate(
           tx,
           event.id,
@@ -367,8 +366,8 @@ export const participationProcedures = {
       }),
     )
     .mutation(({ ctx, input }) =>
-      withEvent(input.eventId, async (tx, event, now) => {
-        requireSubmissions(event, now);
+      withEvent(input.eventId, async (tx, event) => {
+        requireSubmissions(event);
         const team = await requireTeammate(
           tx,
           event.id,
@@ -398,8 +397,8 @@ export const participationProcedures = {
   removeMember: signedInProcedure
     .input(teamInput.extend({ memberId: userIdInput }))
     .mutation(({ ctx, input }) =>
-      withEvent(input.eventId, async (tx, event, now) => {
-        requireSubmissions(event, now);
+      withEvent(input.eventId, async (tx, event) => {
+        requireSubmissions(event);
         const team = await requireTeammate(
           tx,
           event.id,
@@ -465,8 +464,9 @@ export const participationProcedures = {
       }),
     )
     .mutation(({ ctx, input }) =>
-      withEvent(input.eventId, async (tx, event, now) => {
-        requireSubmissions(event, now);
+      withEvent(input.eventId, async (tx, event) => {
+        requireSubmissions(event);
+        const now = new Date();
         const team = await requireTeammate(
           tx,
           event.id,
@@ -522,12 +522,7 @@ export const participationProcedures = {
     .input(teamInput)
     .query(async ({ ctx, input }) => {
       const event = await getEvent(input.eventId);
-      if (!getHackathonPhase(event, "submissions", new Date()).open) {
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message: "Submissions are not open.",
-        });
-      }
+      requireSubmissions(event);
       const team = await requireTeammate(
         db,
         input.eventId,

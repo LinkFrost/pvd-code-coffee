@@ -7,7 +7,10 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { api, type RouterOutputs } from "~/trpc/react";
-import { formatHackathonDate } from "~/utils/hackathonSchedule";
+import {
+  formatHackathonDate,
+  hackathonPhases,
+} from "~/utils/hackathonSchedule";
 import { hackathonEntryHref } from "~/utils/hackathonSubmission";
 import { plainTextFromMarkdown } from "~/utils/projectUtils";
 import { TeamPanel } from "./TeamPanel";
@@ -17,8 +20,12 @@ import { PencilIcon } from "lucide-react";
 type EventPage = RouterOutputs["hackathons"]["get"];
 type Submission = RouterOutputs["hackathons"]["submissions"][number];
 
-const phaseStatus = ({ closed, enabled, open }: EventPage["submissions"]) =>
-  open ? "Open" : closed ? "Closed" : enabled ? "Scheduled" : "Not open";
+const phaseStatus = ({ closed, open }: EventPage["submissions"]) =>
+  open ? "Open" : closed ? "Closed" : "Not open";
+
+const ScheduleTime = ({ date }: { date: Date }) => (
+  <time dateTime={date.toISOString()}>{formatHackathonDate(date)}</time>
+);
 
 const SubmissionGrid = ({
   eventId,
@@ -181,32 +188,43 @@ export const HackathonEvent = ({
               </h2>
 
               <dl className="grid gap-4 sm:grid-cols-2">
-                {(
-                  [
-                    ["Submissions", submissions],
-                    ["Voting", voting],
-                  ] as const
-                ).map(([label, phase]) => (
-                  <div
-                    key={label}
-                    className="space-y-1 rounded-md border bg-white p-4"
-                  >
-                    <dt className="flex flex-wrap items-center gap-2 font-semibold">
-                      {label}{" "}
-                      <Badge variant="secondary">{phaseStatus(phase)}</Badge>
-                    </dt>
+                {hackathonPhases.map((phase) => {
+                  const start = event[`${phase}_scheduled_start_at`];
+                  const end = event[`${phase}_scheduled_end_at`];
 
-                    <dd className="text-sm">
-                      <time dateTime={phase.start.toISOString()}>
-                        {formatHackathonDate(phase.start)}
-                      </time>
-                      {" – "}
-                      <time dateTime={phase.end.toISOString()}>
-                        {formatHackathonDate(phase.end)}
-                      </time>
-                    </dd>
-                  </div>
-                ))}
+                  return (
+                    <div
+                      key={phase}
+                      className="space-y-1 rounded-md border bg-white p-4"
+                    >
+                      <dt className="flex flex-wrap items-center gap-2 font-semibold">
+                        <span className="capitalize">{phase}</span>
+                        <Badge variant="secondary">
+                          {phaseStatus(phaseQuery.data[phase])}
+                        </Badge>
+                      </dt>
+
+                      <dd className="text-sm">
+                        {start && end ? (
+                          <>
+                            <ScheduleTime date={start} /> –{" "}
+                            <ScheduleTime date={end} />
+                          </>
+                        ) : start ? (
+                          <>
+                            Starts <ScheduleTime date={start} />
+                          </>
+                        ) : end ? (
+                          <>
+                            Ends <ScheduleTime date={end} />
+                          </>
+                        ) : (
+                          "Schedule not announced"
+                        )}
+                      </dd>
+                    </div>
+                  );
+                })}
               </dl>
             </section>
           </TabsContent>

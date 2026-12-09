@@ -9,5 +9,6 @@ export default async function HackathonAdminLayout({
 }) {
   const { sessionClaims } = await auth();
   if (sessionClaims?.metadata?.role !== "admin") redirect("/");
+
   return children;
 }

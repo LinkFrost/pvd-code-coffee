@@ -61,36 +61,39 @@ vi.mock("~/trpc/react", () => ({
 }));
 
 const date = (hour: number) => new Date(Date.UTC(2026, 9, 10, hour));
-const initialAt = (hour: number): RouterOutputs["hackathons"]["get"] => {
+type Stage = "pending" | "submissions" | "voting" | "results";
+const initialFor = (stage: Stage): RouterOutputs["hackathons"]["get"] => {
   const event = {
     id: "event",
     title: "Coffee Hacks",
     event_at: date(9),
     description: "# Build together",
     location: "Providence",
-    submissions_start_at: date(9),
-    submissions_end_at: date(12),
-    submissions_enabled: true,
-    submissions_closed_at: null,
-    voting_start_at: date(12),
-    voting_end_at: date(15),
-    voting_enabled: true,
-    voting_closed_at: null,
+    submissions_scheduled_start_at: date(9),
+    submissions_scheduled_end_at: date(12),
+    submissions_actual_start_at: stage === "pending" ? null : date(8),
+    submissions_actual_end_at:
+      stage === "voting" || stage === "results" ? date(10) : null,
+    voting_scheduled_start_at: date(12),
+    voting_scheduled_end_at: null,
+    voting_actual_start_at:
+      stage === "voting" || stage === "results" ? date(11) : null,
+    voting_actual_end_at: stage === "results" ? date(16) : null,
   };
   return {
     event,
-    submissions: getHackathonPhase(event, "submissions", date(hour)),
-    voting: getHackathonPhase(event, "voting", date(hour)),
+    submissions: getHackathonPhase(event, "submissions"),
+    voting: getHackathonPhase(event, "voting"),
   };
 };
 
 describe("hackathon event tabs and ballot", () => {
   let container: HTMLDivElement;
   let root: ReturnType<typeof createRoot>;
-  const render = (hour: number, isAdmin = false) =>
+  const render = (stage: Stage, isAdmin = false) =>
     act(() =>
       root.render(
-        <HackathonEvent initial={initialAt(hour)} isAdmin={isAdmin} />,
+        <HackathonEvent initial={initialFor(stage)} isAdmin={isAdmin} />,
       ),
     );
   const tab = (label: string) =>
@@ -116,7 +119,7 @@ describe("hackathon event tabs and ballot", () => {
   });
 
   it("defaults to Details and navigates to Submissions with the keyboard", async () => {
-    render(10);
+    render("submissions");
     expect(tab("Details")?.getAttribute("aria-selected")).toBe("true");
     expect(tab("Voting")).toBeUndefined();
     expect(tab("Winners")).toBeUndefined();
@@ -130,17 +133,32 @@ describe("hackathon event tabs and ballot", () => {
       );
     });
     expect(location.search).toBe("?tab=submissions");
-    render(10);
+    render("submissions");
     expect(tab("Submissions")?.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("shows scheduled dates in Details and keeps the Voting tab hidden until voting starts", () => {
+    history.replaceState(null, "", "?tab=voting");
+    render("pending");
+    expect(tab("Details")?.getAttribute("aria-selected")).toBe("true");
+    expect(tab("Voting")).toBeUndefined();
+    const times = Array.from(
+      container.querySelectorAll("time"),
+      (time) => time.dateTime,
+    );
+    expect(times).toContain(date(12).toISOString());
+    expect(container.textContent).toContain("Not open");
+    render("voting");
+    expect(tab("Voting")?.getAttribute("aria-selected")).toBe("true");
   });
 
   it("shows a sign-in prompt and makes a signed-in teammate's own entry ineligible", () => {
     history.replaceState(null, "", "?tab=voting");
-    render(13);
+    render("voting");
     expect(tab("Voting")?.getAttribute("aria-selected")).toBe("true");
     expect(container.textContent).toContain("Sign in to vote");
     state.signedIn = true;
-    render(13);
+    render("voting");
     expect(
       container.querySelector<HTMLButtonElement>("#vote-team")?.disabled,
     ).toBe(true);
@@ -152,17 +170,17 @@ describe("hackathon event tabs and ballot", () => {
 
   it("keeps Voting read-only after close, with admin placement controls and a Winners tab once awarded", () => {
     history.replaceState(null, "", "?tab=voting");
-    render(16);
+    render("results");
     expect(container.textContent).toContain("1 vote");
     expect(container.textContent).toContain("0 votes");
     expect(container.textContent).not.toContain("Cast final vote");
     expect(container.querySelector('input[type="number"]')).toBeNull();
     state.entries[0]!.placement = 1;
-    render(16, true);
+    render("results", true);
     expect(container.querySelector('input[type="number"]')).not.toBeNull();
     expect(tab("Winners")).toBeDefined();
     history.replaceState(null, "", "?tab=winners");
-    render(16);
+    render("results");
     expect(container.textContent).toContain("1st place");
   });
 });
