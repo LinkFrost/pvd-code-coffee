@@ -4,8 +4,8 @@ import mysql from "mysql2/promise";
 import {
   hackathonMigrationStatements,
   migrateHackathonShortDescription,
-  migrateHackathons,
   migrateManualPhases,
+  migrateRelease,
 } from "../scripts/migrate-hackathons.mjs";
 
 const { prefix, mockAuth, liveDev } = vi.hoisted(() => {
@@ -189,9 +189,13 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
       email_address TEXT, username TEXT, image_url TEXT, bio TEXT
     )`);
       await pool.query(`CREATE TABLE \`${prefix}_projects\` (
-      id INT PRIMARY KEY AUTO_INCREMENT, user_id BIGINT, name TEXT, description TEXT, repo_url TEXT,
-      project_url TEXT, include_readme BOOLEAN DEFAULT FALSE NOT NULL, tags TEXT DEFAULT '[]' NOT NULL,
-      status TEXT NOT NULL, created_on TIMESTAMP NOT NULL, updated_on TIMESTAMP NOT NULL
+      id INT PRIMARY KEY AUTO_INCREMENT, user_id BIGINT, name TEXT, description TEXT, github_url TEXT,
+      github_id INT, project_url TEXT, tags TEXT DEFAULT '[]' NOT NULL,
+      status TEXT NOT NULL, created_on TIMESTAMP NOT NULL, updated_on TIMESTAMP NOT NULL,
+      KEY github_id_index (github_id)
+    )`);
+      await pool.query(`CREATE TABLE \`${prefix}_news_posts\` (
+      id INT PRIMARY KEY AUTO_INCREMENT, user_id BIGINT NOT NULL, content TEXT
     )`);
       await pool.query(`INSERT INTO \`${prefix}_users\` (id, clerk_id, username, email_address) VALUES
       (1,'captain','captain','captain@example.com'), (2,'second','second','second@example.com'),
@@ -199,12 +203,15 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
       (5,'fifth','fifth','fifth@example.com'), (6,'other','other','other@example.com'),
       (7,'outside','outside','outside@example.com'), (8,'zero','zero','zero@example.com')
     `);
-      await pool.query(`INSERT INTO \`${prefix}_projects\` (user_id,name,status,created_on,updated_on)
-      VALUES (1,'Existing Project','Live',NOW(),NOW())`);
+      await pool.query(`INSERT INTO \`${prefix}_projects\` (user_id,name,github_url,status,created_on,updated_on)
+      VALUES (1,'Existing Project','https://github.com/example/project','Live',NOW(),NOW())`);
+      await pool.query(
+        `INSERT INTO \`${prefix}_news_posts\` (user_id,content) VALUES (1,'Existing post')`,
+      );
       const connection = await pool.getConnection();
       try {
-        await migrateHackathons(connection, prefix);
-        await migrateHackathons(connection, prefix);
+        await migrateRelease(connection, prefix);
+        await migrateRelease(connection, prefix);
       } finally {
         connection.release();
       }
@@ -221,6 +228,7 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
           "hackathon_teams",
           "hackathon_events",
           "projects",
+          "news_posts",
           "users",
         ]) {
           await pool.query(`DROP TABLE IF EXISTS \`${prefix}_${table}\``);
@@ -255,7 +263,11 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
       );
       try {
         expect(await projects.getProjects()).toMatchObject([
-          { name: "Existing Project" },
+          {
+            name: "Existing Project",
+            repo_url: "https://github.com/example/project",
+            include_readme: false,
+          },
         ]);
         expect(await projects.getProjectByName({ name })).toBeNull();
         expect(await projects.getProjects({ search: "Synthetic" })).toEqual([]);

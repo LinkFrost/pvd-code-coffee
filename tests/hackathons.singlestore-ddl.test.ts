@@ -3,6 +3,7 @@ import mysql, { type RowDataPacket } from "mysql2/promise";
 import { describe, expect, it, vi } from "vitest";
 import {
   hackathonMigrationStatements,
+  migrateCommunityTables,
   migrateDedicatedSubmissions,
   migrateManualPhases,
   migrateProjectIds,
@@ -21,6 +22,119 @@ const connect = () =>
 describe.skipIf(process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
   "SingleStore migration and write locks",
   () => {
+    it("upgrades main's Projects and News in place and resumes an interrupted backfill", async () => {
+      const prefix = `qa_${randomBytes(4).toString("hex")}`;
+      const projects = `${prefix}_projects`;
+      const news = `${prefix}_news_posts`;
+      const connection = await connect();
+      try {
+        await connection.query(
+          "CREATE TABLE ?? (id INT AUTO_INCREMENT PRIMARY KEY, github_id INT, github_url TEXT, KEY github_id_index (github_id))",
+          [projects],
+        );
+        await connection.query(
+          "CREATE TABLE ?? (id INT AUTO_INCREMENT PRIMARY KEY, user_id BIGINT NOT NULL, content TEXT)",
+          [news],
+        );
+        await connection.query(
+          "INSERT INTO ?? (github_id, github_url) VALUES (123,'https://github.com/example/project'), (NULL,NULL)",
+          [projects],
+        );
+        await connection.query(
+          "INSERT INTO ?? (user_id, content) VALUES (9007199254740993,'Keep this post')",
+          [news],
+        );
+
+        const query = connection.query.bind(connection);
+        const interrupt = vi.spyOn(connection, "query").mockImplementation(((
+          sql: string,
+          params?: unknown[],
+        ) => {
+          if (sql.startsWith("UPDATE ?? SET last_edited_by_user_id"))
+            return Promise.reject(new Error("Interrupted after ADD COLUMN"));
+          return query(sql, params);
+        }) as typeof connection.query);
+        try {
+          await expect(
+            migrateCommunityTables(connection, prefix),
+          ).rejects.toThrow("Interrupted after ADD COLUMN");
+        } finally {
+          interrupt.mockRestore();
+        }
+
+        await migrateCommunityTables(connection, prefix);
+        const [projectRows] = await connection.query<RowDataPacket[]>(
+          "SELECT repo_url, include_readme FROM ?? ORDER BY id",
+          [projects],
+        );
+        expect(projectRows).toEqual([
+          { repo_url: "https://github.com/example/project", include_readme: 0 },
+          { repo_url: null, include_readme: 0 },
+        ]);
+        const [projectColumns] = await connection.query<RowDataPacket[]>(
+          "SHOW COLUMNS FROM ??",
+          [projects],
+        );
+        expect(projectColumns.map(({ Field }) => Field)).toEqual([
+          "id",
+          "repo_url",
+          "include_readme",
+        ]);
+        const newsRows = async () => {
+          const [rows] = await connection.query<RowDataPacket[]>(
+            "SELECT content, CAST(last_edited_by_user_id AS CHAR) AS editor FROM ??",
+            [news],
+          );
+          return rows;
+        };
+        expect(await newsRows()).toEqual([
+          { content: "Keep this post", editor: "9007199254740993" },
+        ]);
+
+        await connection.query("UPDATE ?? SET last_edited_by_user_id = 42", [
+          news,
+        ]);
+        await connection.query("ALTER TABLE ?? ADD COLUMN github_url TEXT", [
+          projects,
+        ]);
+        await connection.query(
+          "UPDATE ?? SET github_url = 'https://github.com/example/other' WHERE repo_url IS NOT NULL",
+          [projects],
+        );
+        await expect(
+          migrateCommunityTables(connection, prefix),
+        ).rejects.toThrow("Resolve conflicting github_url and repo_url");
+        await connection.query(
+          "UPDATE ?? SET github_url = IF(repo_url IS NULL, 'https://example.com/repo', repo_url)",
+          [projects],
+        );
+        await connection.query(
+          "UPDATE ?? SET include_readme = true WHERE repo_url IS NOT NULL",
+          [projects],
+        );
+        await migrateCommunityTables(connection, prefix);
+        expect(await newsRows()).toEqual([
+          { content: "Keep this post", editor: "42" },
+        ]);
+        const [readmes] = await connection.query<RowDataPacket[]>(
+          "SELECT repo_url, include_readme FROM ?? ORDER BY id",
+          [projects],
+        );
+        expect(readmes).toEqual([
+          { repo_url: "https://github.com/example/project", include_readme: 1 },
+          { repo_url: "https://example.com/repo", include_readme: 0 },
+        ]);
+      } finally {
+        try {
+          for (const table of [projects, news]) {
+            await connection.query("DROP TABLE IF EXISTS ??", [table]);
+          }
+        } finally {
+          await connection.end();
+        }
+      }
+    }, 60_000);
+
     it("runs each schema statement against disposable tables and preserves an existing Project", async () => {
       const prefix = `qa_${randomBytes(4).toString("hex")}`;
       const names = [
@@ -68,6 +182,7 @@ describe.skipIf(process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
         }
 
         const projects = `${prefix}_projects`;
+        const submissions = `${prefix}_hackathon_submissions`;
         try {
           await connection.query(
             `CREATE TABLE \`${projects}\` (id INT PRIMARY KEY, name TEXT)`,
@@ -75,6 +190,12 @@ describe.skipIf(process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
           await connection.query(
             `INSERT INTO \`${projects}\` VALUES (1,'Legacy Project')`,
           );
+          await migrateDedicatedSubmissions(connection, prefix);
+          const [entries] = await connection.query<RowDataPacket[]>(
+            "SELECT team_id FROM ??",
+            [submissions],
+          );
+          expect(entries).toEqual([]);
           for (const statement of projectChanges)
             await connection.query(statement);
           const [rows] = await connection.query<RowDataPacket[]>(
@@ -89,6 +210,7 @@ describe.skipIf(process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
             },
           ]);
         } finally {
+          await connection.query("DROP TABLE IF EXISTS ??", [submissions]);
           await connection.query(`DROP TABLE IF EXISTS \`${projects}\``);
         }
       } finally {

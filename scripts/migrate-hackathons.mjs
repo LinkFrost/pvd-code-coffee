@@ -2,11 +2,16 @@ import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import mysql from "mysql2/promise";
 
-/** @param {string} prefix @param {string} filename */
-const migrationStatements = async (prefix, filename) => {
+/** @param {string} prefix */
+const validatePrefix = (prefix) => {
   if (!/^[a-z][a-z0-9_]{0,15}$/.test(prefix)) {
     throw new Error("Invalid SingleStore table prefix.");
   }
+};
+
+/** @param {string} prefix @param {string} filename */
+const migrationStatements = async (prefix, filename) => {
+  validatePrefix(prefix);
   const migration = await readFile(
     new URL(`../drizzle/${filename}`, import.meta.url),
     "utf8",
@@ -14,8 +19,12 @@ const migrationStatements = async (prefix, filename) => {
   return migration
     .split("--> statement-breakpoint")
     .map((statement) =>
-      statement.trim().replaceAll("`development_", `\`${prefix}_`),
-    );
+      statement
+        .trim()
+        .replace(/^(?:--[^\r\n]*(?:\r?\n|$)\s*)+/, "")
+        .replaceAll("`development_", `\`${prefix}_`),
+    )
+    .filter(Boolean);
 };
 
 /** @param {string} prefix */
@@ -179,6 +188,148 @@ export const migrateHackathons = async (connection, prefix) => {
   await migrateHackathonShortDescription(connection, prefix);
 };
 
+/** @param {import("mysql2/promise").Connection} connection @param {string} table */
+const tableColumns = async (connection, table) => {
+  /** @type {[import("mysql2/promise").RowDataPacket[], unknown]} */
+  const [columns] = await connection.query(
+    "SELECT COLUMN_NAME, DATA_TYPE, IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?",
+    [table],
+  );
+  return new Map(columns.map((column) => [column.COLUMN_NAME, column]));
+};
+
+/** @param {import("mysql2/promise").Connection} connection @param {string} table */
+const prepareProjectsUpgrade = async (connection, table) => {
+  const columns = await tableColumns(connection, table);
+  const id = columns.get("id");
+  if (!id) {
+    throw new Error(
+      `The existing ${table} table is required. Apply the base schema first.`,
+    );
+  }
+  // Sharded SingleStore AUTO_INCREMENT IDs already use BIGINT, including the
+  // old Projects schema. Don't try to rewrite a nonstandard primary key in place.
+  if (id.DATA_TYPE !== "bigint") {
+    throw new Error(
+      `Expected ${table}.id to be BIGINT. Review the existing primary key before upgrading.`,
+    );
+  }
+  const hasLegacyUrl = columns.has("github_url");
+  const hasRepoUrl = columns.has("repo_url");
+  if (!hasLegacyUrl && !hasRepoUrl) {
+    throw new Error(`Expected ${table} to have github_url or repo_url.`);
+  }
+  if (hasLegacyUrl && hasRepoUrl) {
+    /** @type {[import("mysql2/promise").RowDataPacket[], unknown]} */
+    const [conflicts] = await connection.query(
+      "SELECT id FROM ?? WHERE github_url IS NOT NULL AND repo_url IS NOT NULL AND BINARY github_url <> BINARY repo_url LIMIT 1",
+      [table],
+    );
+    if (conflicts.length > 0) {
+      throw new Error(
+        `Resolve conflicting github_url and repo_url values in ${table} before upgrading.`,
+      );
+    }
+  }
+
+  return async () => {
+    if (!hasRepoUrl) {
+      await connection.query("ALTER TABLE ?? CHANGE github_url repo_url", [
+        table,
+      ]);
+    } else if (hasLegacyUrl) {
+      await connection.query(
+        "UPDATE ?? SET repo_url = github_url WHERE repo_url IS NULL AND github_url IS NOT NULL",
+        [table],
+      );
+      await connection.query("ALTER TABLE ?? DROP COLUMN github_url", [table]);
+    }
+    if (!columns.has("include_readme")) {
+      await connection.query(
+        "ALTER TABLE ?? ADD COLUMN include_readme BOOLEAN NOT NULL DEFAULT false",
+        [table],
+      );
+    }
+    if (columns.has("github_id")) {
+      /** @type {[import("mysql2/promise").RowDataPacket[], unknown]} */
+      const [indexes] = await connection.query("SHOW INDEX FROM ??", [table]);
+      if (indexes.some((index) => index.Key_name === "github_id_index")) {
+        await connection.query("ALTER TABLE ?? DROP INDEX github_id_index", [
+          table,
+        ]);
+      }
+      await connection.query("ALTER TABLE ?? DROP COLUMN github_id", [table]);
+    }
+  };
+};
+
+/** @param {import("mysql2/promise").Connection} connection @param {string} table */
+const prepareNewsUpgrade = async (connection, table) => {
+  const columns = await tableColumns(connection, table);
+  if (!columns.has("id") || !columns.has("user_id")) {
+    throw new Error(
+      `The existing ${table} table is required. Apply the base schema first.`,
+    );
+  }
+  const editor = columns.get("last_edited_by_user_id");
+  if (
+    editor &&
+    (editor.DATA_TYPE !== "bigint" || editor.IS_NULLABLE !== "NO")
+  ) {
+    throw new Error(
+      `Expected ${table}.last_edited_by_user_id to be BIGINT NOT NULL.`,
+    );
+  }
+  return async () => {
+    if (!editor) {
+      // SingleStore populates existing rows with the implicit 0 for an added
+      // NOT NULL BIGINT. No table rebuild or permanent DEFAULT is needed.
+      await connection.query(
+        "ALTER TABLE ?? ADD COLUMN last_edited_by_user_id BIGINT NOT NULL",
+        [table],
+      );
+    }
+    // Resumes if ADD succeeded before an interruption; preserve real editors.
+    await connection.query(
+      "UPDATE ?? SET last_edited_by_user_id = user_id WHERE last_edited_by_user_id = 0 AND user_id <> 0",
+      [table],
+    );
+  };
+};
+
+/** @param {import("mysql2/promise").Connection} connection @param {string} prefix */
+const prepareCommunityUpgrade = async (connection, prefix) => {
+  validatePrefix(prefix);
+  const projects = await prepareProjectsUpgrade(
+    connection,
+    `${prefix}_projects`,
+  );
+  const news = await prepareNewsUpgrade(connection, `${prefix}_news_posts`);
+  return async () => {
+    await news();
+    await projects();
+  };
+};
+
+/** @param {import("mysql2/promise").Connection} connection @param {string} prefix */
+export const migrateCommunityTables = async (connection, prefix) => {
+  const apply = await prepareCommunityUpgrade(connection, prefix);
+  await apply();
+};
+
+/** @param {import("mysql2/promise").Connection} connection @param {string} prefix */
+export const migrateRelease = async (connection, prefix) => {
+  const applyCommunityChanges = await prepareCommunityUpgrade(
+    connection,
+    prefix,
+  );
+
+  // Create the five tables before renaming a column used by the old app. A
+  // failed CREATE (e.g. table quota) then leaves ordinary Projects untouched.
+  await migrateHackathons(connection, prefix);
+  await applyCommunityChanges();
+};
+
 if (
   process.argv[1] &&
   pathToFileURL(process.argv[1]).href === import.meta.url
@@ -205,8 +356,10 @@ if (
     ssl: {},
   });
   try {
-    await migrateHackathons(connection, NODE_ENV);
-    console.log(`Hackathon schema is ready for ${NODE_ENV}.`);
+    await migrateRelease(connection, NODE_ENV);
+    console.log(
+      `Projects, News, and Hackathon schemas are ready for ${NODE_ENV}.`,
+    );
   } finally {
     await connection.end();
   }

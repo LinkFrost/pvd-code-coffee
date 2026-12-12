@@ -151,11 +151,40 @@ sets it automatically in normal development and production workflows.
 See [Hackathons: end-to-end architecture](docs/hackathons.md) for the event
 lifecycle, UI, API, schema, and browser refresh behavior.
 
-On an existing database, apply the hackathon migration before deploying the
-application. Hackathons use five tables per environment. If development and
-production share a SingleStore database, their tables count toward the same
-quota. The migration runner uses the `NODE_ENV` table prefix and can be rerun
-after a partial schema change.
+#### First production deployment from `main`
+
+Run the release migration before deploying the new application. It needs the
+existing Projects and News tables and five free SingleStore table slots for
+`hackathon_events`, `hackathon_teams`, `hackathon_team_members`,
+`hackathon_submissions`, and `hackathon_votes`. Development and production
+prefixes count against the same table quota when they use the same database.
+No Hackathon seed data or submission cleanup is needed on a first install.
+
+1. Back up the production database, confirm the table quota, and pause writes
+   during the cutover. The old application expects `projects.github_url`;
+   once the runner renames it, deploy the new application before resuming
+   traffic.
+2. From the release checkout, use a DDL-capable account and the production
+   `SINGLESTORE_*` connection settings. For example, with those settings in
+   an untracked `.env.production.local` file:
+
+   ```bash
+   NODE_ENV=production node --env-file=.env.production.local scripts/migrate-hackathons.mjs
+   ```
+
+3. After the runner reports success, verify the five `production_hackathon_*`
+   tables, then deploy and smoke-test Projects, News, and `/hackathons`.
+
+The runner creates the Hackathon tables before changing the Projects repository
+columns. It preserves repository URLs, defaults README inclusion to off for
+existing Projects, and removes obsolete GitHub metadata. It adds
+`last_edited_by_user_id` to News in place and backfills from the original author
+without overwriting recorded editors. The runner uses the `NODE_ENV` table
+prefix and can be rerun after an interrupted migration. Use `db:push` for a new
+empty database, not for this upgrade; the generated `db:migrate` SQL uses
+`development_*` names, so do not run it as-is against production.
+
+#### Databases with an earlier version of Hackathons
 
 For databases that already have Hackathons, the upgrade adds one table
 (`hackathon_submissions`) and does not copy old submissions. Before upgrading,
@@ -170,7 +199,6 @@ SELECT id, name FROM development_projects WHERE project_type = 'Hackathon Submis
 DELETE FROM development_projects WHERE project_type = 'Hackathon Submission';
 ```
 
-Use `db:push` for fresh databases, not to upgrade existing tables.
 The short-description upgrade adds a nullable column to existing events and
 requires no additional table slots. Events without a short description continue
 to use an excerpt from the full description on cards and in metadata.
@@ -180,23 +208,25 @@ schema did not record when admins enabled a phase, so the migration uses the
 scheduled boundary for phases that had already started or closed automatically.
 Phases that had not started yet must be opened manually after the upgrade.
 
+#### Development verification
+
 ```bash
-# Local development; use NODE_ENV=production with production credentials for rollout.
 NODE_ENV=development node --env-file=.env scripts/migrate-hackathons.mjs
 pnpm test
 ```
 
 For database checks, point `.env` at a non-production SingleStore instance.
-The tests create and clean up randomly prefixed QA tables; the full workflow
-suite needs seven free table slots. To check the migration on a smaller tier
-with at least three free slots:
+The tests create and clean up randomly prefixed QA tables. The full workflow
+suite needs eight free table slots. To check the DDL on a smaller tier with at
+least three free slots:
 
 ```bash
 RUN_SINGLESTORE_HACKATHON_TESTS=1 node --env-file=.env node_modules/vitest/vitest.mjs run \
   tests/hackathons.singlestore-ddl.test.ts
 ```
 
-Omit the test filename to run the full workflow suite as well. For a browser
+Run the full workflow suite separately with `tests/hackathons.singlestore.test.ts`
+to avoid having both suites allocate tables at the same time. For a browser
 smoke test, use an admin, two teammates, and an account outside the team. Check
 event creation and phase controls, the roster and submission editor, one final
 vote, and published placements. Check tab navigation by keyboard and at a
