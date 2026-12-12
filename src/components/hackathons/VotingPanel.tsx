@@ -13,16 +13,6 @@ import { hackathonEntryHref } from "~/utils/hackathonSubmission";
 
 type Entry = RouterOutputs["hackathons"]["submissions"][number];
 
-export const placementLabel = (placement: number) => {
-  const suffix =
-    placement % 100 >= 11 && placement % 100 <= 13
-      ? "th"
-      : (({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[
-          placement % 10
-        ] ?? "th");
-  return `${placement}${suffix} place`;
-};
-
 const EntryLink = ({ eventId, entry }: { eventId: string; entry: Entry }) => (
   <Link
     href={hackathonEntryHref(eventId, entry.teamId)}
@@ -40,19 +30,26 @@ export const Ballot = ({
   entries: Entry[];
 }) => {
   const { isLoaded, isSignedIn } = useAuth();
+
   const ballot = api.hackathons.myBallot.useQuery(
     { eventId },
     { enabled: Boolean(isSignedIn) },
   );
+
   const castVote = api.hackathons.castVote.useMutation();
+
   const utils = api.useUtils();
+
   const [selected, setSelected] = useState("");
 
   if (!isLoaded || (isSignedIn && ballot.isPending))
     return <p>Loading voting…</p>;
+
   if (ballot.error && isSignedIn)
     return <p role="alert">{ballot.error.message}</p>;
+
   if (!entries.length) return <p>No submissions are available to vote for.</p>;
+
   if (!isSignedIn) {
     return (
       <SignInButton mode="modal">
@@ -60,10 +57,12 @@ export const Ballot = ({
       </SignInButton>
     );
   }
+
   if (ballot.data?.votedFor) {
     const entry = entries.find(
       ({ teamId }) => teamId === ballot.data?.votedFor,
     );
+
     return (
       <p role="status">
         Your vote was recorded
@@ -81,6 +80,7 @@ export const Ballot = ({
   const eligible = entries.some(
     ({ teamId }) => teamId !== ballot.data?.ownTeam,
   );
+
   if (!eligible)
     return (
       <p>
@@ -91,9 +91,12 @@ export const Ballot = ({
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
     if (!selected || selected === ballot.data?.ownTeam) return;
+
     try {
       await castVote.mutateAsync({ eventId, teamId: selected });
+
       utils.hackathons.myBallot.setData({ eventId }, (current) => ({
         ownTeam: current?.ownTeam ?? null,
         votedFor: selected,
@@ -109,6 +112,7 @@ export const Ballot = ({
       <p id="ballot-instructions">
         Choose one submission. Your vote is final once you cast it.
       </p>
+
       <RadioGroup
         value={selected}
         onValueChange={setSelected}
@@ -117,6 +121,7 @@ export const Ballot = ({
       >
         {entries.map((entry) => {
           const own = entry.teamId === ballot.data?.ownTeam;
+
           return (
             <div
               key={entry.teamId}
@@ -127,26 +132,30 @@ export const Ballot = ({
                 value={entry.teamId}
                 disabled={own || castVote.isPending}
               />
+
               <Label htmlFor={`vote-${entry.teamId}`} className="flex-1">
                 {entry.name ?? "Untitled submission"} — {entry.teamName}
                 {own ? " (your team)" : ""}
               </Label>
+
               <Link
                 href={hackathonEntryHref(eventId, entry.teamId)}
                 className="text-sm underline hover:text-accentRed"
                 aria-label={`View ${entry.name ?? entry.teamName}`}
               >
-                View submission
+                View Submission
               </Link>
             </div>
           );
         })}
       </RadioGroup>
+
       {castVote.error && (
         <p role="alert" className="text-red-700">
           {castVote.error.message}
         </p>
       )}
+
       <Button type="submit" disabled={!selected || castVote.isPending}>
         {castVote.isPending ? "Casting vote…" : "Cast final vote"}
       </Button>
@@ -167,12 +176,14 @@ const PlacementEditor = ({
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
     try {
       await save.mutateAsync({
         eventId,
         teamId: entry.teamId,
         placement: placement ? Number(placement) : null,
       });
+
       await Promise.all([
         utils.hackathons.results.invalidate({ eventId }),
         utils.hackathons.submissions.invalidate({ eventId }),
@@ -186,6 +197,7 @@ const PlacementEditor = ({
     <form onSubmit={(event) => void onSubmit(event)} className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <Label htmlFor={`placement-${entry.teamId}`}>Placement</Label>
+
         <Input
           id={`placement-${entry.teamId}`}
           type="number"
@@ -197,6 +209,7 @@ const PlacementEditor = ({
           value={placement}
           onChange={(event) => setPlacement(event.target.value)}
         />
+
         <Button
           type="submit"
           size="sm"
@@ -205,12 +218,14 @@ const PlacementEditor = ({
             save.isPending || placement === (entry.placement?.toString() ?? "")
           }
         >
-          Save placement
+          Save Placement
         </Button>
       </div>
+
       <p className="text-xs text-neutral-500">
         Leave blank to remove a placement.
       </p>
+
       {save.error && (
         <p role="alert" className="text-sm text-red-700">
           {save.error.message}
@@ -228,14 +243,18 @@ export const VotingResults = ({
   isAdmin: boolean;
 }) => {
   const results = api.hackathons.results.useQuery({ eventId });
+
   if (results.isPending) return <p>Loading voting results…</p>;
+
   if (results.error) return <p role="alert">{results.error.message}</p>;
+
   if (!results.data.length)
     return <p>No submissions were entered in this hackathon.</p>;
 
   return (
     <div className="space-y-3">
       <p>Voting has closed. Submissions are listed by vote count.</p>
+
       <ol className="space-y-3">
         {results.data.map((entry) => (
           <li
@@ -245,12 +264,15 @@ export const VotingResults = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <EntryLink eventId={eventId} entry={entry} />
+
                 <p className="text-sm text-neutral-600">{entry.teamName}</p>
               </div>
+
               <Badge variant="secondary">
                 {entry.votes} {entry.votes === 1 ? "vote" : "votes"}
               </Badge>
             </div>
+
             {isAdmin && (
               <PlacementEditor
                 key={`${entry.teamId}:${entry.placement}`}

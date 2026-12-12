@@ -1,11 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import mysql, {
-  type ResultSetHeader,
-  type RowDataPacket,
-} from "mysql2/promise";
+import mysql from "mysql2/promise";
 import {
   hackathonMigrationStatements,
+  migrateHackathonShortDescription,
   migrateHackathons,
   migrateManualPhases,
 } from "../scripts/migrate-hackathons.mjs";
@@ -71,7 +69,7 @@ const as = (userId: string | null, role = "member") =>
   mockAuth.mockResolvedValue({ userId, sessionClaims: { metadata: { role } } });
 
 it.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
-  "changes phases only through admin actions using one disposable table",
+  "changes phases and saves short descriptions using one disposable table",
   async () => {
     pool = connect();
     const table = `${prefix}_hackathon_events`;
@@ -80,13 +78,27 @@ it.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
       const [legacy] = await hackathonMigrationStatements(prefix);
       await connection.query(legacy!);
       await migrateManualPhases(connection, prefix);
+      const legacyId = "6a761aac-17e0-47a2-ade2-e66673e6a698";
+      await connection.query(
+        `INSERT INTO \`${table}\` (id,title,description,location,event_at)
+         VALUES (?,'Legacy event','# Original description','Providence',NOW())`,
+        [legacyId],
+      );
+      await migrateHackathonShortDescription(connection, prefix);
       const { hackathons } = await makeCaller();
       as("admin", "admin");
+      expect((await hackathons.get({ eventId: legacyId })).event).toMatchObject(
+        {
+          short_description: null,
+          description: "# Original description",
+        },
+      );
       vi.useFakeTimers({ toFake: ["Date"] });
       const now = new Date("2026-03-01T10:00:00Z");
       vi.setSystemTime(now);
       const details = {
         title: "Coffee Hacks",
+        short_description: "  A coffee-fueled build session.  ",
         description: "Build together",
         location: "Providence",
         event_at: now,
@@ -94,6 +106,15 @@ it.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
         voting_scheduled_start_at: new Date("2026-04-01T00:00:00Z"),
       };
       const { id: eventId } = await hackathons.create(details);
+      await migrateHackathonShortDescription(connection, prefix);
+      expect(await hackathons.list()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: eventId,
+            short_description: "A coffee-fueled build session.",
+          }),
+        ]),
+      );
       const start = () =>
         hackathons.setPhase({ eventId, phase: "submissions", action: "start" });
       const end = () =>
@@ -129,10 +150,15 @@ it.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
       await hackathons.setPhase({ eventId, phase: "voting", action: "end" });
       await hackathons.update({
         eventId,
-        details: { ...details, submissions_scheduled_end_at: null },
+        details: {
+          ...details,
+          short_description: "",
+          submissions_scheduled_end_at: null,
+        },
       });
       expect(await hackathons.get({ eventId })).toMatchObject({
         event: {
+          short_description: null,
           submissions_scheduled_end_at: null,
           submissions_actual_end_at: now,
           voting_actual_end_at: now,
@@ -175,10 +201,14 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
     `);
       await pool.query(`INSERT INTO \`${prefix}_projects\` (user_id,name,status,created_on,updated_on)
       VALUES (1,'Existing Project','Live',NOW(),NOW())`);
-      for (const statement of await hackathonMigrationStatements(prefix)) {
-        if (statement.startsWith("ALTER TABLE")) await pool.query(statement);
+      const connection = await pool.getConnection();
+      try {
+        await migrateHackathons(connection, prefix);
+        await migrateHackathons(connection, prefix);
+      } finally {
+        connection.release();
       }
-    }, 30_000);
+    }, 60_000);
 
     afterAll(async () => {
       vi.useRealTimers();
@@ -186,6 +216,7 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
       try {
         for (const table of [
           "hackathon_votes",
+          "hackathon_submissions",
           "hackathon_team_members",
           "hackathon_teams",
           "hackathon_events",
@@ -216,13 +247,12 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
 
       const name = "Synthetic Hackathon Entry";
-      const [insert] = await pool.query<ResultSetHeader>(
-        `INSERT INTO \`${prefix}_projects\`
-        (user_id,name,status,project_type,created_on,updated_on)
-        VALUES (1,?,'Live','Hackathon Submission',NOW(),NOW())`,
-        [name],
+      await pool.query(
+        `INSERT INTO \`${prefix}_hackathon_submissions\`
+        (event_id,team_id,name,description,repo_url,created_on,updated_on)
+        VALUES (?,?,?,'','https://example.com',NOW(),NOW())`,
+        [eventId, teamId, name],
       );
-      const projectId = String(insert.insertId);
       try {
         expect(await projects.getProjects()).toMatchObject([
           { name: "Existing Project" },
@@ -233,19 +263,11 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
         expect(
           await projects.getProjectsByUsername({ username: "captain" }),
         ).toMatchObject([{ name: "Existing Project" }]);
-        await expect(
-          projects.getProjectForEditing({ projectId }),
-        ).rejects.toMatchObject({ code: "NOT_FOUND" });
-        await expect(
-          projects.updateProject({
-            projectId,
-            name: "Bypass",
-          }),
-        ).rejects.toMatchObject({ code: "NOT_FOUND" });
       } finally {
-        await pool.query(`DELETE FROM \`${prefix}_projects\` WHERE id = ?`, [
-          projectId,
-        ]);
+        await pool.query(
+          `DELETE FROM \`${prefix}_hackathon_submissions\` WHERE event_id = ? AND team_id = ?`,
+          [eventId, teamId],
+        );
       }
     }, 20_000);
 
@@ -287,13 +309,6 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
     }, 20_000);
 
     it("enforces the full lifecycle with concurrent requests", async () => {
-      const connection = await pool.getConnection();
-      try {
-        await migrateHackathons(connection, prefix);
-        await migrateHackathons(connection, prefix);
-      } finally {
-        connection.release();
-      }
       const { hackathons, projects } = await makeCaller();
       const name = `Coffee Hacks ${randomBytes(3).toString("hex")}`;
       const details = {
@@ -401,7 +416,6 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
         project_url: null,
         include_readme: false,
         tags: ["TypeScript", name],
-        status: "Live" as const,
       };
       const saves = await Promise.allSettled(
         [0, 1].map(() =>
@@ -409,7 +423,7 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
             eventId,
             teamId: team.id,
             fields,
-            projectId: null,
+            isEditing: false,
           }),
         ),
       );
@@ -425,13 +439,15 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
         teamId: team.id,
         memberId: "3",
       });
-      const [stored] = await pool.query<RowDataPacket[]>(
-        `SELECT user_id, project_type, team_member_ids FROM \`${prefix}_projects\` WHERE id = ?`,
-        [entry.id],
-      );
-      expect(String(stored[0]?.user_id)).toBe("1");
-      expect(stored[0]?.project_type).toBe("Hackathon Submission");
-      expect(JSON.parse(String(stored[0]?.team_member_ids))).not.toContain("3");
+      const afterRemoval = await hackathons.submission({
+        eventId,
+        teamId: team.id,
+      });
+      expect(afterRemoval.members.map(({ id }) => id)).not.toContain("3");
+      expect(afterRemoval).not.toHaveProperty("status");
+      expect(await hackathons.myTeam({ eventId })).toMatchObject({
+        hasSubmission: true,
+      });
       expect(await projects.getProjects()).toMatchObject([
         { name: "Existing Project" },
       ]);
@@ -440,12 +456,6 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
       expect(
         await projects.getProjectsByUsername({ username: "captain" }),
       ).toMatchObject([{ name: "Existing Project" }]);
-      await expect(
-        projects.getProjectForEditing({ projectId: entry.id }),
-      ).rejects.toMatchObject({ code: "NOT_FOUND" });
-      await expect(
-        projects.updateProject({ projectId: entry.id, name: "Bypass" }),
-      ).rejects.toMatchObject({ code: "NOT_FOUND" });
 
       as("other");
       // The scheduled cutoff does not end submissions.
@@ -462,7 +472,7 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
         eventId,
         teamId: other.id,
         fields: { ...fields, name: "Submission B" },
-        projectId: null,
+        isEditing: false,
       });
       as("zero");
       const zero = await hackathons.createTeam({
@@ -474,7 +484,7 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
         eventId,
         teamId: zero.id,
         fields: { ...fields, name: "Submission C" },
-        projectId: null,
+        isEditing: false,
       });
       as("admin", "admin");
       await hackathons.update({
@@ -518,7 +528,7 @@ describe.skipIf(liveDev || process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
           eventId,
           teamId: team.id,
           fields,
-          projectId: entry.id,
+          isEditing: true,
         }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
       await expect(
@@ -587,21 +597,12 @@ it.skipIf(!liveDev)(
     pool = connect();
     const account = `qa_${randomBytes(8).toString("hex")}`;
     let eventId: string | undefined;
-    let creatorId: string | undefined;
 
     try {
       await pool.query(
         "INSERT INTO development_users (clerk_id, username) VALUES (?, ?)",
         [account, account],
       );
-      const [[creator]] = await pool.query<RowDataPacket[]>(
-        "SELECT CAST(id AS CHAR) AS id FROM development_users WHERE clerk_id = ?",
-        [account],
-      );
-      if (typeof creator?.id !== "string")
-        throw new Error("Smoke-test account was not created.");
-      creatorId = creator.id;
-
       const { hackathons } = await makeCaller();
       const now = Date.now();
       as(account, "admin");
@@ -626,6 +627,9 @@ it.skipIf(!liveDev)(
         name: "QA team",
         memberIds: [],
       });
+      expect(await hackathons.myTeam({ eventId })).toMatchObject({
+        hasSubmission: false,
+      });
       const fields = {
         name: "Smoke-test submission",
         description: "",
@@ -633,35 +637,35 @@ it.skipIf(!liveDev)(
         project_url: null,
         include_readme: false,
         tags: [],
-        status: "Live" as const,
       };
       await hackathons.saveSubmission({
         eventId,
         teamId,
-        projectId: null,
+        isEditing: false,
         fields,
       });
-      const entry = await hackathons.submission({ eventId, teamId });
-      expect(BigInt(entry.id)).toBeGreaterThan(2_147_483_647n);
       expect(await hackathons.myTeam({ eventId })).toMatchObject({
-        projectId: entry.id,
+        hasSubmission: true,
       });
       expect(
         await hackathons.submissionForEditing({ eventId, teamId }),
-      ).toMatchObject({ project: { id: entry.id } });
+      ).toMatchObject({ submission: { name: fields.name } });
       await hackathons.saveSubmission({
         eventId,
         teamId,
-        projectId: entry.id,
+        isEditing: true,
         fields: { ...fields, name: "Updated" },
       });
       expect(await hackathons.submission({ eventId, teamId })).toMatchObject({
-        id: entry.id,
         name: "Updated",
       });
     } finally {
       try {
         if (eventId) {
+          await pool.query(
+            "DELETE FROM development_hackathon_submissions WHERE event_id = ?",
+            [eventId],
+          );
           await pool.query(
             "DELETE FROM development_hackathon_team_members WHERE event_id = ?",
             [eventId],
@@ -675,11 +679,6 @@ it.skipIf(!liveDev)(
             [eventId],
           );
         }
-        if (creatorId)
-          await pool.query(
-            "DELETE FROM development_projects WHERE user_id = ?",
-            [creatorId],
-          );
         await pool.query("DELETE FROM development_users WHERE clerk_id = ?", [
           account,
         ]);

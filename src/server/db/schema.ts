@@ -52,8 +52,6 @@ export const projects_table = createTable(
     description: text(),
     tags: text().notNull().default("[]"),
     status: text().notNull().default("In Development"),
-    project_type: varchar({ length: 32 }).notNull().default("Project"),
-    team_member_ids: text().notNull().default("[]"),
     created_on: timestamp("created_on", { mode: "date" }).notNull(),
     updated_on: timestamp("updated_on", { mode: "date" }).notNull(),
   },
@@ -88,6 +86,7 @@ export const news_posts_table = createTable(
 export const hackathon_events_table = createTable("hackathon_events", {
   id: varchar({ length: 36 }).primaryKey(),
   title: varchar({ length: 160 }).notNull(),
+  short_description: varchar({ length: 160 }),
   description: text().notNull(),
   location: text().notNull(),
   event_at: datetime({ mode: "date" }).notNull(),
@@ -111,7 +110,6 @@ export const hackathon_teams_table = createTable(
     name_key: varchar({ length: 100 }).notNull(),
     creator_user_id: bigint({ mode: "bigint" }).notNull(),
     creator_account_id: varchar({ length: 64 }).notNull(),
-    project_id: bigint({ mode: "bigint" }),
     placement: int(),
   },
   (table) => [
@@ -133,6 +131,23 @@ export const hackathon_team_members_table = createTable(
     primaryKey({ columns: [table.event_id, table.account_id] }),
     index("hackathon_member_team_idx").on(table.event_id, table.team_id),
   ],
+);
+
+export const hackathon_submissions_table = createTable(
+  "hackathon_submissions",
+  {
+    event_id: varchar({ length: 36 }).notNull(),
+    team_id: varchar({ length: 36 }).notNull(),
+    name: varchar({ length: 200 }).notNull(),
+    description: text().notNull(),
+    repo_url: text().notNull(),
+    include_readme: boolean().notNull().default(false),
+    project_url: text(),
+    tags: text().notNull().default("[]"),
+    created_on: timestamp({ mode: "date" }).notNull(),
+    updated_on: timestamp({ mode: "date" }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.event_id, table.team_id] })],
 );
 
 export const hackathon_votes_table = createTable(

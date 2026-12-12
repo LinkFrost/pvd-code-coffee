@@ -18,6 +18,7 @@ import { Label } from "~/components/ui/label";
 import { Textarea } from "~/components/ui/textarea";
 import { api } from "~/trpc/react";
 import { Spinner } from "../ui/spinner";
+import { PencilIcon } from "lucide-react";
 
 export function EditProfileDialog({
   username,
@@ -52,8 +53,9 @@ export function EditProfileDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="cncDefault" className="self-end sm:self-auto">
-          Edit Profile
+        <Button variant="secondary" className="self-end sm:self-auto">
+          <PencilIcon className="size-4" />
+          Edit
         </Button>
       </DialogTrigger>
 

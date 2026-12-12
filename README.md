@@ -148,17 +148,32 @@ sets it automatically in normal development and production workflows.
 
 ### Hackathon schema and verification
 
+See [Hackathons: end-to-end architecture](docs/hackathons.md) for the event
+lifecycle, UI, API, schema, and browser refresh behavior.
+
 On an existing database, apply the hackathon migration before deploying the
-application. The migration adds four tables per environment and preserves
-existing Projects. Use a SingleStore database with room for those tables; if
-development and production share a database, their tables count toward the same
+application. Hackathons use five tables per environment. If development and
+production share a SingleStore database, their tables count toward the same
 quota. The migration runner uses the `NODE_ENV` table prefix and can be rerun
 after a partial schema change.
 
-For databases that already have Hackathons, use the same runner to widen the
-team's submission link to `BIGINT` and separate published schedules from
-manual phase timestamps without adding tables. Pause hackathon writes during
-the upgrade. Use `db:push` for fresh databases, not to upgrade existing tables.
+For databases that already have Hackathons, the upgrade adds one table
+(`hackathon_submissions`) and does not copy old submissions. Before upgrading,
+stop the old app and review the legacy rows in Projects. Clearing the hackathon
+tables does not remove these rows. Archive or delete only these old submission
+rows before running the migration; it refuses to proceed while any remain.
+Replace `development_` with `production_` when targeting production.
+
+```sql
+SELECT id, name FROM development_projects WHERE project_type = 'Hackathon Submission';
+-- After reviewing and only if you intend to discard these rows:
+DELETE FROM development_projects WHERE project_type = 'Hackathon Submission';
+```
+
+Use `db:push` for fresh databases, not to upgrade existing tables.
+The short-description upgrade adds a nullable column to existing events and
+requires no additional table slots. Events without a short description continue
+to use an excerpt from the full description on cards and in metadata.
 
 The phase migration preserves published dates and recorded closures. The old
 schema did not record when admins enabled a phase, so the migration uses the
@@ -173,7 +188,8 @@ pnpm test
 
 For database checks, point `.env` at a non-production SingleStore instance.
 The tests create and clean up randomly prefixed QA tables; the full workflow
-suite needs six free table slots. To check one table at a time on a smaller tier:
+suite needs seven free table slots. To check the migration on a smaller tier
+with at least three free slots:
 
 ```bash
 RUN_SINGLESTORE_HACKATHON_TESTS=1 node --env-file=.env node_modules/vitest/vitest.mjs run \

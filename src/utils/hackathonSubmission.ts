@@ -1,8 +1,5 @@
 import { z } from "zod";
-import { projectStatusSchema } from "./projectUtils";
 
-export const COMMUNITY_PROJECT = "Project";
-export const HACKATHON_SUBMISSION = "Hackathon Submission";
 export const MAX_TEAM_SIZE = 4;
 
 const webUrl = z
@@ -22,7 +19,6 @@ export const hackathonSubmissionSchema = z.object({
   description: z.string().trim().max(16_000),
   project_url: webUrl.nullable(),
   tags: z.array(z.string().trim().min(1).max(120)).max(32),
-  status: projectStatusSchema,
 });
 
 export const submissionTags = (title: string, tags: string[]) => [
@@ -36,10 +32,12 @@ export const renamedSubmissionTags = (
   tags: string[],
 ) => {
   const editableTags = tags[0] === oldTitle ? tags.slice(1) : tags;
+
   return submissionTags(newTitle, editableTags);
 };
 
 export const hackathonHref = (eventId: string) => `/hackathons/${eventId}`;
+
 export const hackathonEntryHref = (eventId: string, teamId: string) =>
   `${hackathonHref(eventId)}/submissions/${teamId}`;
 

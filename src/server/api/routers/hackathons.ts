@@ -1,17 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { adminProcedure, createTRPCRouter, publicProcedure } from "../trpc";
 import { db } from "~/server/db";
 import {
   hackathon_events_table,
-  hackathon_teams_table,
-  projects_table,
+  hackathon_submissions_table as submissions,
 } from "~/server/db/schema";
 import {
   conflict,
   eventFields,
   getEvent,
+  submissionWhere,
   withEvent,
 } from "~/server/hackathons/db";
 import {
@@ -26,10 +26,7 @@ import {
   hackathonPhases,
   phaseTransitionError,
 } from "~/utils/hackathonSchedule";
-import {
-  HACKATHON_SUBMISSION,
-  renamedSubmissionTags,
-} from "~/utils/hackathonSubmission";
+import { renamedSubmissionTags } from "~/utils/hackathonSubmission";
 import { parseProjectTags, serializeProjectTags } from "~/utils/projectUtils";
 
 export const hackathonsRouter = createTRPCRouter({
@@ -45,6 +42,7 @@ export const hackathonsRouter = createTRPCRouter({
 
   get: publicProcedure.input(eventInput).query(async ({ input }) => {
     const event = await getEvent(input.eventId);
+
     return {
       event,
       submissions: getHackathonPhase(event, "submissions"),
@@ -56,7 +54,9 @@ export const hackathonsRouter = createTRPCRouter({
     .input(hackathonEventSchema)
     .mutation(async ({ input }) => {
       const id = randomUUID();
+
       await db.insert(hackathon_events_table).values({ ...input, id });
+
       return { id };
     }),
 
@@ -68,36 +68,29 @@ export const hackathonsRouter = createTRPCRouter({
           .update(hackathon_events_table)
           .set(input.details)
           .where(eq(hackathon_events_table.id, event.id));
+
         if (event.title !== input.details.title) {
-          const projects = await tx
-            .select({ id: projects_table.id, tags: projects_table.tags })
-            .from(hackathon_teams_table)
-            .innerJoin(
-              projects_table,
-              eq(hackathon_teams_table.project_id, projects_table.id),
-            )
-            .where(
-              and(
-                eq(hackathon_teams_table.event_id, event.id),
-                isNotNull(hackathon_teams_table.project_id),
-                eq(projects_table.project_type, HACKATHON_SUBMISSION),
-              ),
-            );
-          for (const project of projects) {
+          const entries = await tx
+            .select({ teamId: submissions.team_id, tags: submissions.tags })
+            .from(submissions)
+            .where(eq(submissions.event_id, event.id));
+
+          for (const entry of entries) {
             await tx
-              .update(projects_table)
+              .update(submissions)
               .set({
                 tags: serializeProjectTags(
                   renamedSubmissionTags(
                     event.title,
                     input.details.title,
-                    parseProjectTags(project.tags),
+                    parseProjectTags(entry.tags),
                   ),
                 ),
               })
-              .where(eq(projects_table.id, project.id));
+              .where(submissionWhere(event.id, entry.teamId));
           }
         }
+
         return { id: event.id };
       }),
     ),
@@ -112,12 +105,16 @@ export const hackathonsRouter = createTRPCRouter({
     .mutation(({ input }) =>
       withEvent(input.eventId, async (tx, event) => {
         const { phase, action } = input;
+
         const error = phaseTransitionError(event, phase, action);
+
         if (error) conflict(error);
+
         await tx
           .update(hackathon_events_table)
           .set({ [`${phase}_actual_${action}_at`]: new Date() })
           .where(eq(hackathon_events_table.id, event.id));
+
         return { id: event.id };
       }),
     ),

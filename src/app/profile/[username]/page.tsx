@@ -76,24 +76,22 @@ export default async function Profile(props: {
     <div className="flex h-full flex-col justify-center align-middle">
       <section className="bg-accent">
         <div className="responsiveContainer flex h-full flex-col items-start gap-4 py-8 sm:gap-8">
-          <div className="flex w-full flex-col items-center gap-4 sm:gap-8 md:flex-row md:justify-between md:gap-0">
-            <div className="flex items-center gap-8">
+          <div className="flex w-full flex-col items-start gap-4 sm:gap-8 md:flex-row md:items-center md:justify-between">
+            <div className="flex min-w-0 items-center gap-4 sm:gap-8">
               <Image
                 src={user.image_url ?? "./placeholder.svg"}
                 alt={user.username ?? "Profile Image"}
                 width={100}
                 height={100}
-                className="rounded-full"
+                className="shrink-0 rounded-full"
               />
 
-              <div className="flex flex-col items-start justify-center">
-                <span className="text-center font-din text-3xl md:text-4xl">
+              <div className="min-w-0 break-words text-left">
+                <p className="font-din text-3xl md:text-4xl">
                   {user.first_name} {user.last_name}
-                </span>
+                </p>
 
-                <span className="text-center font-din text-2xl">
-                  {user.username}
-                </span>
+                <p className="font-din text-2xl">{user.username}</p>
               </div>
             </div>
 

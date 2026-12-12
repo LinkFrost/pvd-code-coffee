@@ -39,19 +39,29 @@ import {
 
 const projectHref = (name: string) => `/projects/${encodeURIComponent(name)}`;
 
-export const ProjectEditor = ({
-  project,
-  hackathon,
-}: {
-  project?: RouterOutputs["projects"]["getProjectForEditing"];
-  hackathon?: { eventId: string; teamId: string; title: string };
-}) => {
-  const initialRepoUrl = project?.repo_url?.trim() ?? "";
+type ProjectEditorProps =
+  | {
+      project?: RouterOutputs["projects"]["getProjectForEditing"];
+      hackathon?: never;
+    }
+  | {
+      project?: never;
+      hackathon: {
+        eventId: string;
+        teamId: string;
+        title: string;
+        submission?: RouterOutputs["hackathons"]["submissionForEditing"]["submission"];
+      };
+    };
+
+export const ProjectEditor = ({ project, hackathon }: ProjectEditorProps) => {
+  const initial = hackathon?.submission ?? project;
+  const initialRepoUrl = initial?.repo_url?.trim() ?? "";
   const initialGithub = isGithubRepoUrl(initialRepoUrl);
   const [repoSource, setRepoSource] = useState<RepoSource>(
     initialGithub || (!project && !hackathon) ? "github" : "other",
   );
-  const [description, setDescription] = useState(project?.description ?? "");
+  const [description, setDescription] = useState(initial?.description ?? "");
   const [message, setMessage] = useState<string | null>(null);
   const descriptionRef = useRef<MarkdownEditorFieldHandle>(null);
   const router = useRouter();
@@ -68,7 +78,7 @@ export const ProjectEditor = ({
   const githubRepos = repos.data ?? [];
   const originalName = project?.name?.trim() ?? "";
   const backHref = hackathon
-    ? project
+    ? initial
       ? hackathonEntryHref(hackathon.eventId, hackathon.teamId)
       : `${hackathonHref(hackathon.eventId)}?tab=submissions`
     : originalName
@@ -93,12 +103,12 @@ export const ProjectEditor = ({
 
   const form = useForm({
     defaultValues: {
-      name: project?.name ?? "",
+      name: initial?.name ?? "",
       githubRepoUrl: initialGithub ? initialRepoUrl : "",
       otherRepoUrl: initialGithub ? "" : initialRepoUrl,
-      includeReadme: initialGithub && Boolean(project?.include_readme),
-      projectUrl: project?.project_url ?? "",
-      tags: project?.tags ?? [],
+      includeReadme: initialGithub && Boolean(initial?.include_readme),
+      projectUrl: initial?.project_url ?? "",
+      tags: initial?.tags ?? [],
       status: project?.status ?? projectStatusOptions[0],
     },
     onSubmit: async ({ value }) => {
@@ -114,7 +124,6 @@ export const ProjectEditor = ({
         include_readme: repoSource === "github" && value.includeReadme,
         description: markdown,
         tags: value.tags,
-        status: value.status,
       };
       const url = value.projectUrl.trim();
 
@@ -123,7 +132,7 @@ export const ProjectEditor = ({
           await saveSubmission.mutateAsync({
             eventId: hackathon.eventId,
             teamId: hackathon.teamId,
-            projectId: project?.id ?? null,
+            isEditing: Boolean(hackathon.submission),
             fields: { ...fields, project_url: url || null },
           });
           void utils.hackathons.invalidate();
@@ -139,11 +148,13 @@ export const ProjectEditor = ({
             ...fields,
             projectId: project.id,
             project_url: url || null,
+            status: value.status,
           });
         } else {
           await createProject.mutateAsync({
             ...fields,
             project_url: url || undefined,
+            status: value.status,
           });
         }
 
@@ -165,22 +176,20 @@ export const ProjectEditor = ({
   return (
     <div className="flex flex-col">
       <section className="bg-accent">
-        <div className="responsiveContainer flex flex-col items-center gap-6 py-6 duo:py-8 sm:py-10">
-          <h1 className="text-center font-din text-3xl font-bold">
-            {project ? `Edit ${label}` : `Create a New ${label}`}
-          </h1>
+        <div className="responsiveContainer space-y-4 py-10 text-left">
+          <Link href={backHref} className="text-sm font-medium underline">
+            {hackathon
+              ? initial
+                ? "Back to Submission"
+                : "Back to Submissions"
+              : originalName
+                ? "Back to Project"
+                : "Back to Projects"}
+          </Link>
 
-          <Button asChild variant="outline">
-            <Link href={backHref}>
-              {hackathon
-                ? project
-                  ? "Back to Submission"
-                  : "Back to Submissions"
-                : originalName
-                  ? "Back to Project"
-                  : "Back to Projects"}
-            </Link>
-          </Button>
+          <h1 className="break-words font-din text-3xl font-bold">
+            {initial ? `Edit ${label}` : `Create a New ${label}`}
+          </h1>
         </div>
       </section>
 
@@ -229,7 +238,7 @@ export const ProjectEditor = ({
                           const repo = githubRepos.find(
                             (repo) => repo.html_url === url,
                           );
-                          if (!project && repo) {
+                          if (!initial && repo) {
                             form.setFieldValue("name", repo.name);
                             const nextDescription = repo.description ?? "";
                             setDescription(nextDescription);
@@ -300,7 +309,7 @@ export const ProjectEditor = ({
               }
             >
               {(repoReady) =>
-                (project !== undefined || repoReady) && (
+                (initial !== undefined || repoReady) && (
                   <>
                     {repoSource === "github" && (
                       <form.Field name="includeReadme">
@@ -415,12 +424,12 @@ export const ProjectEditor = ({
                           <Label htmlFor="projectTags">Tags</Label>
 
                           {hackathon && (
-                            <p className="flex flex-wrap items-center gap-2 text-sm text-neutral-600">
+                            <div className="flex flex-wrap items-center gap-2 text-sm text-neutral-600">
                               <Badge variant="secondary">
                                 {hackathon.title}
                               </Badge>
                               Automatically added as the first tag
-                            </p>
+                            </div>
                           )}
                           <ProjectTagsCombobox
                             id="projectTags"
@@ -440,34 +449,36 @@ export const ProjectEditor = ({
                       )}
                     </form.Field>
 
-                    <form.Field name="status">
-                      {(field) => (
-                        <div className="grid gap-2">
-                          <Label htmlFor="projectStatus">Status</Label>
+                    {!hackathon && (
+                      <form.Field name="status">
+                        {(field) => (
+                          <div className="grid gap-2">
+                            <Label htmlFor="projectStatus">Status</Label>
 
-                          <Select
-                            value={field.state.value}
-                            onValueChange={(value) =>
-                              field.handleChange(
-                                projectStatusSchema.parse(value),
-                              )
-                            }
-                          >
-                            <SelectTrigger id="projectStatus">
-                              <SelectValue placeholder="Select status" />
-                            </SelectTrigger>
+                            <Select
+                              value={field.state.value}
+                              onValueChange={(value) =>
+                                field.handleChange(
+                                  projectStatusSchema.parse(value),
+                                )
+                              }
+                            >
+                              <SelectTrigger id="projectStatus">
+                                <SelectValue placeholder="Select status" />
+                              </SelectTrigger>
 
-                            <SelectContent>
-                              {projectStatusOptions.map((status) => (
-                                <SelectItem key={status} value={status}>
-                                  {status}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      )}
-                    </form.Field>
+                              <SelectContent>
+                                {projectStatusOptions.map((status) => (
+                                  <SelectItem key={status} value={status}>
+                                    {status}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        )}
+                      </form.Field>
+                    )}
                   </>
                 )
               }

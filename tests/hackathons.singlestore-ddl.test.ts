@@ -3,6 +3,7 @@ import mysql, { type RowDataPacket } from "mysql2/promise";
 import { describe, expect, it, vi } from "vitest";
 import {
   hackathonMigrationStatements,
+  migrateDedicatedSubmissions,
   migrateManualPhases,
   migrateProjectIds,
 } from "../scripts/migrate-hackathons.mjs";
@@ -94,6 +95,67 @@ describe.skipIf(process.env.RUN_SINGLESTORE_HACKATHON_TESTS !== "1")(
         await connection.end();
       }
     }, 20_000);
+
+    it("blocks legacy Project rows and installs one submission per event and team without changing ordinary Projects", async () => {
+      const prefix = `qa_${randomBytes(4).toString("hex")}`;
+      const projects = `${prefix}_projects`;
+      const submissions = `${prefix}_hackathon_submissions`;
+      const teams = `${prefix}_hackathon_teams`;
+      const [, , createTeams, , ...projectChanges] =
+        await hackathonMigrationStatements(prefix);
+      const connection = await connect();
+      try {
+        await connection.query(
+          `CREATE TABLE \`${projects}\` (id INT PRIMARY KEY, name TEXT)`,
+        );
+        await connection.query(createTeams!);
+        for (const change of projectChanges) await connection.query(change);
+        await connection.query(`INSERT INTO \`${projects}\` (id,name,project_type)
+          VALUES (1,'Community Build','Project'),(2,'Legacy Entry','Hackathon Submission')`);
+        await expect(
+          migrateDedicatedSubmissions(connection, prefix),
+        ).rejects.toThrow("Remove or archive legacy Hackathon Submission rows");
+        const [before] = await connection.query<RowDataPacket[]>(
+          `SELECT id,project_type FROM \`${projects}\` ORDER BY id`,
+        );
+        expect(before).toEqual([
+          { id: 1, project_type: "Project" },
+          { id: 2, project_type: "Hackathon Submission" },
+        ]);
+        await connection.query(`DELETE FROM \`${projects}\` WHERE id = 2`);
+        await migrateDedicatedSubmissions(connection, prefix);
+        await migrateDedicatedSubmissions(connection, prefix);
+        const [after] = await connection.query<RowDataPacket[]>(
+          `SELECT * FROM \`${projects}\``,
+        );
+        expect(after).toEqual([{ id: 1, name: "Community Build" }]);
+        const [teamColumns] = await connection.query<RowDataPacket[]>(
+          `SHOW COLUMNS FROM \`${teams}\``,
+        );
+        expect(teamColumns.map((column) => column.Field)).not.toContain(
+          "project_id",
+        );
+        const add = (eventId: string) =>
+          connection.query(
+            `INSERT INTO \`${submissions}\` (event_id,team_id,name,description,repo_url,created_on,updated_on)
+           VALUES (?,'team','Entry','','https://example.com',NOW(),NOW())`,
+            [eventId],
+          );
+        await add("event-a");
+        await expect(add("event-a")).rejects.toMatchObject({
+          code: "ER_DUP_ENTRY",
+        });
+        await add("event-b");
+      } finally {
+        try {
+          for (const table of [submissions, teams, projects]) {
+            await connection.query(`DROP TABLE IF EXISTS \`${table}\``);
+          }
+        } finally {
+          await connection.end();
+        }
+      }
+    }, 60_000);
 
     it("widens a legacy team link without losing links or rounding large IDs", async () => {
       const prefix = `qa_${randomBytes(4).toString("hex")}`;

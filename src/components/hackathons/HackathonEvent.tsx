@@ -11,11 +11,10 @@ import {
   formatHackathonDate,
   hackathonPhases,
 } from "~/utils/hackathonSchedule";
-import { hackathonEntryHref } from "~/utils/hackathonSubmission";
-import { plainTextFromMarkdown } from "~/utils/projectUtils";
+import { HackathonSubmissionCard } from "./HackathonSubmissionCard";
 import { TeamPanel } from "./TeamPanel";
-import { Ballot, placementLabel, VotingResults } from "./VotingPanel";
-import { PencilIcon } from "lucide-react";
+import { Ballot, VotingResults } from "./VotingPanel";
+import { CalendarDays, MapPin, PencilIcon } from "lucide-react";
 
 type EventPage = RouterOutputs["hackathons"]["get"];
 type Submission = RouterOutputs["hackathons"]["submissions"][number];
@@ -36,34 +35,8 @@ const SubmissionGrid = ({
 }) => (
   <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
     {entries.map((entry) => (
-      <li
-        key={entry.teamId}
-        className="space-y-2 rounded-lg border bg-white p-5"
-      >
-        {entry.placement !== null && (
-          <Badge>{placementLabel(entry.placement)}</Badge>
-        )}
-
-        <h3 className="break-words font-din text-2xl font-semibold">
-          <Link
-            href={hackathonEntryHref(eventId, entry.teamId)}
-            className="underline hover:text-accentRed"
-          >
-            {entry.name ?? "Untitled submission"}
-          </Link>
-        </h3>
-
-        <p className="text-sm text-neutral-600">By {entry.teamName}</p>
-
-        {entry.description && <p>{plainTextFromMarkdown(entry.description)}</p>}
-
-        <div className="flex flex-wrap gap-1">
-          {entry.tags.slice(0, 3).map((tag, index) => (
-            <Badge variant="secondary" key={`${index}:${tag}`}>
-              {tag}
-            </Badge>
-          ))}
-        </div>
+      <li key={entry.teamId} className="min-w-0">
+        <HackathonSubmissionCard eventId={eventId} entry={entry} />
       </li>
     ))}
   </ul>
@@ -99,6 +72,7 @@ export const HackathonEvent = ({
     .sort((a, b) => (a.placement ?? 0) - (b.placement ?? 0));
 
   const requestedTab = useSearchParams().get("tab");
+
   const currentTab =
     requestedTab === "submissions" ||
     (requestedTab === "voting" && voting.started) ||
@@ -122,7 +96,7 @@ export const HackathonEvent = ({
           </Link>
 
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <h1 className="break-words font-din text-4xl font-bold">
+            <h1 className="break-words font-din text-3xl font-bold md:text-4xl">
               {event.title}
             </h1>
 
@@ -135,10 +109,20 @@ export const HackathonEvent = ({
             )}
           </div>
 
-          <p>
+          <p className="flex items-center gap-2">
+            <CalendarDays className="size-4" />
+
             <time dateTime={event.event_at.toISOString()}>
               {formatHackathonDate(event.event_at)} ET
             </time>
+          </p>
+
+          <p className="flex items-center gap-2">
+            <MapPin className="size-4" />
+
+            <span className="whitespace-pre-wrap break-words">
+              {event.location}
+            </span>
           </p>
         </div>
       </header>
@@ -167,22 +151,6 @@ export const HackathonEvent = ({
 
           <TabsContent value="details" className="space-y-6">
             <section className="space-y-2">
-              <h2 className="font-din text-2xl font-semibold">Location</h2>
-
-              <p className="whitespace-pre-wrap break-words">
-                {event.location}
-              </p>
-            </section>
-
-            <section className="space-y-2">
-              <h2 className="font-din text-2xl font-semibold">
-                About this hackathon
-              </h2>
-
-              <MarkdownContent content={event.description} />
-            </section>
-
-            <section className="space-y-2">
               <h2 className="font-din text-2xl font-semibold">
                 Schedule (Eastern Time)
               </h2>
@@ -199,6 +167,7 @@ export const HackathonEvent = ({
                     >
                       <dt className="flex flex-wrap items-center gap-2 font-semibold">
                         <span className="capitalize">{phase}</span>
+
                         <Badge variant="secondary">
                           {phaseStatus(phaseQuery.data[phase])}
                         </Badge>
@@ -227,14 +196,22 @@ export const HackathonEvent = ({
                 })}
               </dl>
             </section>
+
+            <section className="space-y-2">
+              <h2 className="font-din text-2xl font-semibold">Description</h2>
+
+              <MarkdownContent content={event.description} />
+            </section>
           </TabsContent>
 
           <TabsContent value="submissions" className="space-y-6">
             <TeamPanel eventId={eventId} open={submissions.open} />
+
             <section className="space-y-3">
               <h2 className="font-din text-2xl font-semibold">Submissions</h2>
 
               <p>Submissions are {phaseStatus(submissions).toLowerCase()}.</p>
+
               {entries.error ? (
                 <p role="alert">{entries.error.message}</p>
               ) : entries.isPending ? (
@@ -250,7 +227,7 @@ export const HackathonEvent = ({
           {voting.started && (
             <TabsContent value="voting" className="space-y-4">
               <h2 className="font-din text-2xl font-semibold">
-                {voting.closed ? "Voting results" : "Voting"}
+                {voting.closed ? "Voting Results" : "Voting"}
               </h2>
 
               {voting.closed ? (

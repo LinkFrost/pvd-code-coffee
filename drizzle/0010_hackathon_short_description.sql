@@ -1,0 +1,1 @@
+ALTER TABLE `development_hackathon_events` ADD `short_description` varchar(160);

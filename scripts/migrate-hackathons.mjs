@@ -108,30 +108,75 @@ export const migrateManualPhases = async (connection, prefix) => {
 };
 
 /** @param {import("mysql2/promise").Connection} connection @param {string} prefix */
-export const migrateHackathons = async (connection, prefix) => {
-  const statements = await hackathonMigrationStatements(prefix);
+export const migrateDedicatedSubmissions = async (connection, prefix) => {
+  const [guard, create, ...drops] = await migrationStatements(
+    prefix,
+    "0009_dedicated_hackathon_submissions.sql",
+  );
+  if (!guard || !create)
+    throw new Error("Missing submission migration statements.");
+
   const [columns] = await connection.query(
-    "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?",
-    [`${prefix}_projects`],
+    "SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?, ?)",
+    [`${prefix}_projects`, `${prefix}_hackathon_teams`],
   );
   const existing = new Set(
     /** @type {import("mysql2/promise").RowDataPacket[]} */ (columns).map(
-      (row) => row.COLUMN_NAME,
+      (row) => `${row.TABLE_NAME}.${row.COLUMN_NAME}`,
     ),
   );
-  if (!existing.has("id")) {
+  if (!existing.has(`${prefix}_projects.id`)) {
     throw new Error(
       `The existing ${prefix}_projects table is required. Apply the base schema first.`,
     );
   }
 
-  for (const statement of statements) {
-    const column = /ADD COLUMN `([^`]+)`/.exec(statement)?.[1];
-    if (column && existing.has(column)) continue;
-    await connection.query(statement);
+  if (existing.has(`${prefix}_projects.project_type`))
+    await connection.query(guard);
+  await connection.query(create);
+
+  // An interrupted 0007 may have left its staging column in place.
+  if (existing.has(`${prefix}_hackathon_teams.project_id_bigint`))
+    await connection.query("ALTER TABLE ?? DROP COLUMN `project_id_bigint`", [
+      `${prefix}_hackathon_teams`,
+    ]);
+
+  for (const statement of drops) {
+    const match = /ALTER TABLE `(\w+)` DROP COLUMN `(\w+)`/.exec(statement);
+    if (!match) throw new Error("Unrecognized submission migration statement.");
+    if (existing.has(`${match[1]}.${match[2]}`))
+      await connection.query(statement);
   }
-  await migrateProjectIds(connection, prefix);
+};
+
+/** @param {import("mysql2/promise").Connection} connection @param {string} prefix */
+export const migrateHackathonShortDescription = async (connection, prefix) => {
+  const [add] = await migrationStatements(
+    prefix,
+    "0010_hackathon_short_description.sql",
+  );
+  if (!add) throw new Error("Missing hackathon short description migration.");
+
+  const [columns] = await connection.query(
+    "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'short_description'",
+    [`${prefix}_hackathon_events`],
+  );
+  if (Array.isArray(columns) && columns.length === 0)
+    await connection.query(add);
+};
+
+/** @param {import("mysql2/promise").Connection} connection @param {string} prefix */
+export const migrateHackathons = async (connection, prefix) => {
+  const statements = await hackathonMigrationStatements(prefix);
+  await connection.query("SELECT id FROM ?? LIMIT 0", [`${prefix}_projects`]);
+
+  for (const statement of statements) {
+    // The historical Project metadata is no longer needed.
+    if (statement.startsWith("CREATE TABLE")) await connection.query(statement);
+  }
+  await migrateDedicatedSubmissions(connection, prefix);
   await migrateManualPhases(connection, prefix);
+  await migrateHackathonShortDescription(connection, prefix);
 };
 
 if (

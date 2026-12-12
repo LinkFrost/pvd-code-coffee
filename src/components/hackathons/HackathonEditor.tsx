@@ -17,6 +17,7 @@ import {
   formatHackathonInput,
   hackathonEventSchema,
   hackathonPhases,
+  hackathonShortDescriptionMaxLength,
   parseHackathonInput,
 } from "~/utils/hackathonSchedule";
 import { hackathonHref } from "~/utils/hackathonSubmission";
@@ -154,6 +155,7 @@ export const HackathonEditor = ({ initial }: { initial?: EventPage }) => {
     const validated = hackathonEventSchema.safeParse({
       ...dates,
       title: form.get("title"),
+      short_description: form.get("short_description"),
       location: form.get("location"),
       description: readMarkdown(descriptionRef, description),
     });
@@ -190,9 +192,20 @@ export const HackathonEditor = ({ initial }: { initial?: EventPage }) => {
     <div>
       <header className="bg-accent">
         <div className="responsiveContainer space-y-3 py-10">
-          <Link className="text-sm underline" href="/admin/hackathons">
-            Manage Hackathons
-          </Link>
+          <div className="flex flex-col items-start gap-1">
+            <Link className="text-sm underline" href="/admin/hackathons">
+              Manage Hackathons
+            </Link>
+
+            {event && (
+              <Link
+                className="max-w-full break-words text-sm underline"
+                href={hackathonHref(event.id)}
+              >
+                Back to {event.title}
+              </Link>
+            )}
+          </div>
 
           <h1 className="font-din text-4xl font-bold">
             {event ? "Edit Hackathon" : "Create a Hackathon"}
@@ -216,6 +229,27 @@ export const HackathonEditor = ({ initial }: { initial?: EventPage }) => {
                 maxLength={160}
                 defaultValue={event?.title}
               />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="hackathon-short-description">
+                Short Description
+              </Label>
+
+              <Input
+                id="hackathon-short-description"
+                name="short_description"
+                maxLength={hackathonShortDescriptionMaxLength}
+                defaultValue={event?.short_description ?? ""}
+                aria-describedby="hackathon-short-description-help"
+              />
+
+              <p
+                id="hackathon-short-description-help"
+                className="text-sm text-neutral-600"
+              >
+                Optional. Shown on event cards and used in page metadata.
+              </p>
             </div>
 
             <div className="space-y-2">
@@ -274,17 +308,17 @@ export const HackathonEditor = ({ initial }: { initial?: EventPage }) => {
               </p>
             )}
 
-            <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={pending}>
-                {pending ? "Saving…" : "Save hackathon"}
-              </Button>
-
+            <div className="flex justify-end gap-2">
               <Button asChild variant="outline">
                 <Link
                   href={event ? hackathonHref(event.id) : "/admin/hackathons"}
                 >
                   Cancel
                 </Link>
+              </Button>
+
+              <Button type="submit" disabled={pending}>
+                {pending ? "Saving…" : "Save Hackathon"}
               </Button>
             </div>
           </form>

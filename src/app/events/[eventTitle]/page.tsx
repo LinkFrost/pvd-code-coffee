@@ -56,31 +56,31 @@ export default async function EventPage(props: {
 
   return (
     <article className="flex flex-col">
-      <section className="h-full bg-accent py-10">
-        <div className="responsiveContainer flex h-full flex-col items-center justify-between gap-4">
+      <section className="bg-accent">
+        <div className="responsiveContainer space-y-4 py-10 text-left">
           <h1 className="max-w-4xl break-words font-din text-3xl font-bold md:text-4xl">
             {event.name}
           </h1>
 
-          <div className="flex flex-col items-center gap-2 text-lg text-neutral-800 sm:gap-4 md:flex-row">
+          <div className="flex flex-col items-start gap-2 text-lg text-neutral-800 sm:gap-4 md:flex-row md:flex-wrap">
             <div className="flex items-center">
-              <Calendar className="mr-2 h-4 w-4 text-black" />
+              <Calendar className="mr-2 size-4 shrink-0 text-black" />
               <span>{eventDate}</span>
             </div>
 
             <div className="flex items-center">
-              <Clock className="mr-2 h-4 w-4 text-black" />
+              <Clock className="mr-2 size-4 shrink-0 text-black" />
               <span>{eventTime}</span>
             </div>
 
             <div className="flex items-center">
-              <MapPin className="mr-2 h-4 w-4 text-black" />
-              <span>{location}</span>
+              <MapPin className="mr-2 size-4 shrink-0 text-black" />
+              <span className="min-w-0 break-words">{location}</span>
             </div>
 
             {event.attendeeCount > 0 ? (
               <div className="flex items-center text-lg text-neutral-800">
-                <Users className="mr-2 h-4 w-4 text-black" />
+                <Users className="mr-2 size-4 shrink-0 text-black" />
                 <span>{event.attendeeCount} attendees</span>
               </div>
             ) : null}

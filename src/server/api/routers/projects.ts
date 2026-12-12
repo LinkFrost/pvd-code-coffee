@@ -15,10 +15,7 @@ import { createTRPCRouter, publicProcedure } from "../trpc";
 import { db } from "~/server/db";
 import { projects_table, users_table } from "~/server/db/schema";
 import { isGithubRepoUrl } from "~/utils/githubRepoUrl";
-import { COMMUNITY_PROJECT } from "~/utils/hackathonSubmission";
 import { projectIdInput } from "~/utils/projectId";
-
-const isCommunityProject = eq(projects_table.project_type, COMMUNITY_PROJECT);
 
 const resolveIncludeReadme = (
   repoUrl: string,
@@ -40,7 +37,7 @@ export const projectsRouter = createTRPCRouter({
     .query(async ({ input }) => {
       const params = getProjectsInputSchema.parse(input ?? {});
 
-      const conditions: SQL[] = [isCommunityProject];
+      const conditions: SQL[] = [];
 
       const searchTerm = params.search?.trim();
       if (searchTerm) {
@@ -129,7 +126,7 @@ export const projectsRouter = createTRPCRouter({
         })
         .from(projects_table)
         .innerJoin(users_table, eq(projects_table.user_id, users_table.id))
-        .where(and(isCommunityProject, eq(projects_table.name, input.name)))
+        .where(eq(projects_table.name, input.name))
         .limit(1);
 
       const row = rows[0];
@@ -171,7 +168,6 @@ export const projectsRouter = createTRPCRouter({
           and(
             eq(projects_table.id, input.projectId),
             eq(users_table.clerk_id, userId),
-            isCommunityProject,
           ),
         )
         .limit(1);
@@ -209,9 +205,7 @@ export const projectsRouter = createTRPCRouter({
         })
         .from(projects_table)
         .innerJoin(users_table, eq(projects_table.user_id, users_table.id))
-        .where(
-          and(isCommunityProject, eq(users_table.username, input.username)),
-        )
+        .where(eq(users_table.username, input.username))
         .orderBy(desc(projects_table.updated_on));
       return projects.map((p) => ({
         ...p,
@@ -283,7 +277,6 @@ export const projectsRouter = createTRPCRouter({
     .query(async ({ input }) => {
       const nameClause = eq(projects_table.name, input.name.trim());
       const whereClause = and(
-        isCommunityProject,
         nameClause,
         input.excludeProjectId !== undefined
           ? ne(projects_table.id, input.excludeProjectId)
@@ -335,7 +328,6 @@ export const projectsRouter = createTRPCRouter({
       try {
         await db.insert(projects_table).values({
           user_id: user.id,
-          project_type: COMMUNITY_PROJECT,
           repo_url: input.repo_url.trim(),
           include_readme: resolveIncludeReadme(
             input.repo_url,
@@ -428,7 +420,6 @@ export const projectsRouter = createTRPCRouter({
       };
 
       const ownedProject = and(
-        isCommunityProject,
         eq(projects_table.id, input.projectId),
         eq(projects_table.user_id, foundUser.id),
       );

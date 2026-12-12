@@ -32,6 +32,7 @@ export default async function ManageHackathonsPage() {
                     title={event.title}
                     eventAt={event.event_at}
                     location={event.location}
+                    shortDescription={event.short_description}
                     description={event.description}
                     showEditAction
                   />

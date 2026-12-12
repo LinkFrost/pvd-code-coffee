@@ -13,15 +13,13 @@ export default async function Dashboard() {
 
   return (
     <div className="flex flex-col justify-center align-middle">
-      <section className="h-44 bg-accent">
-        <div className="responsiveContainer flex h-full flex-col items-center justify-between py-10">
-          <h1 className="break-words text-center font-din text-3xl font-bold">
+      <section className="bg-accent">
+        <div className="responsiveContainer space-y-4 py-10 text-left">
+          <h1 className="break-words font-din text-3xl font-bold">
             Admin Dashboard
           </h1>
 
-          <p className="max-w-3xl text-center text-xl sm:text-xl">
-            Manage site events and features.
-          </p>
+          <p className="max-w-3xl text-xl">Manage site events and features.</p>
         </div>
       </section>
 

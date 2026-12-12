@@ -31,6 +31,24 @@ const event = {
 };
 
 describe("hackathon schedules", () => {
+  it("accepts an optional short description and trims or clears it", () => {
+    expect(hackathonEventSchema.parse(event).short_description).toBeUndefined();
+    expect(
+      hackathonEventSchema.parse({ ...event, short_description: "  Build!  " })
+        .short_description,
+    ).toBe("Build!");
+    expect(
+      hackathonEventSchema.parse({ ...event, short_description: " " })
+        .short_description,
+    ).toBeNull();
+    expect(
+      hackathonEventSchema.safeParse({
+        ...event,
+        short_description: "a".repeat(161),
+      }).success,
+    ).toBe(false);
+  });
+
   it("uses only actual action timestamps, regardless of the published schedule", () => {
     expect(getHackathonPhase(event, "submissions")).toEqual({
       started: false,
@@ -122,7 +140,7 @@ describe("hackathon schedules", () => {
   });
 });
 
-describe("Project-backed submissions", () => {
+describe("hackathon submissions", () => {
   it("pins and deduplicates the event tag, even after an event is renamed", () => {
     expect(
       submissionTags("Coffee Hacks", [
@@ -148,9 +166,11 @@ describe("Project-backed submissions", () => {
       description: "",
       project_url: null,
       tags: [],
-      status: "Live",
     };
-    expect(hackathonSubmissionSchema.safeParse(data).success).toBe(true);
+    expect(hackathonSubmissionSchema.parse(data)).toEqual(data);
+    expect(
+      hackathonSubmissionSchema.parse({ ...data, status: "Live" }),
+    ).toEqual(data);
     expect(
       hackathonSubmissionSchema.safeParse({ ...data, repo_url: "" }).success,
     ).toBe(false);

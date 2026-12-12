@@ -69,18 +69,33 @@ export default async function NewsPostPage(props: {
   return (
     <article className="flex flex-col">
       <header className="bg-accent">
-        <div className="responsiveContainer flex flex-col items-center gap-5 py-8 text-center">
-          <h1 className="max-w-4xl break-words font-din text-2xl font-bold sm:text-3xl">
-            {post.title}
-          </h1>
+        <div className="responsiveContainer space-y-4 py-10 text-left">
+          <Link href="/news" className="text-sm font-medium underline">
+            All Posts
+          </Link>
+
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <h1 className="break-words font-din text-3xl font-bold md:text-4xl">
+              {post.title}
+            </h1>
+
+            {canEdit && (
+              <Button asChild variant="outline">
+                <Link href={`/news/editor/${post.id}`}>
+                  <Pencil className="h-4 w-4" />
+                  Edit
+                </Link>
+              </Button>
+            )}
+          </div>
 
           <p className="max-w-3xl text-lg sm:text-xl">
             {post.short_description}
           </p>
 
-          <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-end sm:gap-8">
+          <div className="flex flex-col items-start gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:gap-8">
             <div className="space-y-1 text-sm text-neutral-700">
-              <p className="text-center text-lg text-black sm:text-xl">
+              <p className="text-lg text-black sm:text-xl">
                 By{" "}
                 {post.author_username ? (
                   <Link
@@ -110,15 +125,6 @@ export default async function NewsPostPage(props: {
                 </Badge>
               </p>
             </div>
-
-            {canEdit && (
-              <Button asChild variant="outline">
-                <Link href={`/news/editor/${post.id}`}>
-                  <Pencil className="h-4 w-4" />
-                  Edit
-                </Link>
-              </Button>
-            )}
           </div>
         </div>
       </header>

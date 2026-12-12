@@ -5,29 +5,25 @@ import { z } from "zod";
 import { publicProcedure, signedInProcedure } from "~/server/api/trpc";
 import { db } from "~/server/db";
 import {
+  hackathon_submissions_table as submissions,
   hackathon_team_members_table as members,
   hackathon_teams_table as teams,
-  projects_table as projects,
   users_table as users,
 } from "~/server/db/schema";
 import { isGithubRepoUrl } from "~/utils/githubRepoUrl";
 import {
-  HACKATHON_SUBMISSION,
   MAX_TEAM_SIZE,
   hackathonSubmissionSchema,
   submissionTags,
 } from "~/utils/hackathonSubmission";
-import { projectIdInput } from "~/utils/projectId";
-import {
-  parseProjectTags,
-  projectStatusSchema,
-  serializeProjectTags,
-} from "~/utils/projectUtils";
+import { parseProjectTags, serializeProjectTags } from "~/utils/projectUtils";
 import {
   conflict,
   getEvent,
   notFound,
   requireSubmissions,
+  submissionTeamJoin,
+  submissionWhere,
   teamWhere,
   withEvent,
 } from "./db";
@@ -37,12 +33,16 @@ type Queryable = typeof db | Transaction;
 
 export const eventInput = z.object({ eventId: z.string().uuid() });
 export const teamInput = eventInput.extend({ teamId: z.string().uuid() });
+
 const userIdInput = z
   .string()
   .regex(/^[1-9]\d{0,18}$/)
   .transform(BigInt);
+
 const inviteesInput = z.array(userIdInput).max(MAX_TEAM_SIZE - 1);
+
 const nameKey = (name: string) => name.normalize("NFKC").toLowerCase();
+
 const teamName = z
   .string()
   .trim()
@@ -61,6 +61,7 @@ export const getMembership = async (
     .where(
       and(eq(members.event_id, eventId), eq(members.account_id, accountId)),
     );
+
   return member;
 };
 
@@ -69,6 +70,7 @@ const getTeam = async (tx: Queryable, eventId: string, teamId: string) => {
     .select()
     .from(teams)
     .where(teamWhere(eventId, teamId));
+
   return team ?? notFound();
 };
 
@@ -79,12 +81,14 @@ const requireTeammate = async (
   accountId: string,
 ) => {
   const member = await getMembership(tx, eventId, accountId);
+
   if (member?.team_id !== teamId) {
     throw new TRPCError({
       code: "FORBIDDEN",
       message: "Only teammates can edit this team.",
     });
   }
+
   return getTeam(tx, eventId, teamId);
 };
 
@@ -104,6 +108,7 @@ const ensureTeamNameAvailable = async (
         teamId ? ne(teams.id, teamId) : undefined,
       ),
     );
+
   if (existing)
     conflict("That team name is already in use for this hackathon.");
 };
@@ -133,6 +138,7 @@ const requireLocalProfile = async (tx: Transaction, accountId: string) => {
     .where(eq(users.clerk_id, accountId))
     .orderBy(asc(users.id))
     .limit(1);
+
   return (
     user ?? notFound("Your site profile is still syncing. Try again shortly.")
   );
@@ -150,10 +156,12 @@ const resolveInvitees = async (
     .select({ user_id: users.id, account_id: users.clerk_id })
     .from(users)
     .where(inArray(users.id, ids));
+
   if (rows.length !== ids.length)
     notFound("One of the selected users no longer exists.");
 
   const accounts = new Map<string, { user_id: bigint; account_id: string }>();
+
   for (const row of rows) {
     if (!row.account_id) continue;
     accounts.set(row.account_id, {
@@ -161,6 +169,7 @@ const resolveInvitees = async (
       account_id: row.account_id,
     });
   }
+
   if (accounts.size !== ids.length)
     conflict("Each team member must have a distinct site account.");
 
@@ -175,51 +184,29 @@ const resolveInvitees = async (
     );
   if (existing)
     conflict("A selected user already belongs to a team in this hackathon.");
+
   return [...accounts.values()];
 };
 
-const syncProjectRoster = async (
-  tx: Transaction,
+const submissionFields = {
+  name: submissions.name,
+  description: submissions.description,
+  repo_url: submissions.repo_url,
+  project_url: submissions.project_url,
+  include_readme: submissions.include_readme,
+  tags: submissions.tags,
+};
+
+const hasSubmission = async (
+  tx: Queryable,
   eventId: string,
   teamId: string,
 ) => {
-  const team = await getTeam(tx, eventId, teamId);
-  if (team.project_id === null) return;
-  const teammates = await tx
-    .select({ id: members.user_id })
-    .from(members)
-    .where(
-      and(
-        eq(members.event_id, eventId),
-        eq(members.team_id, teamId),
-        ne(members.account_id, team.creator_account_id),
-      ),
-    )
-    .orderBy(asc(members.user_id));
-
-  // Local database IDs are bigints; store their exact decimal strings.
-  await tx
-    .update(projects)
-    .set({
-      team_member_ids: JSON.stringify(teammates.map(({ id }) => String(id))),
-    })
-    .where(
-      and(
-        eq(projects.id, team.project_id),
-        eq(projects.project_type, HACKATHON_SUBMISSION),
-      ),
-    );
-};
-
-const submissionFields = {
-  id: projects.id,
-  name: projects.name,
-  description: projects.description,
-  repo_url: projects.repo_url,
-  project_url: projects.project_url,
-  include_readme: projects.include_readme,
-  tags: projects.tags,
-  status: projects.status,
+  const [entry] = await tx
+    .select({ teamId: submissions.team_id })
+    .from(submissions)
+    .where(submissionWhere(eventId, teamId));
+  return entry !== undefined;
 };
 
 export const listSubmissions = async (eventId: string) => {
@@ -231,33 +218,33 @@ export const listSubmissions = async (eventId: string) => {
       placement: teams.placement,
     })
     .from(teams)
-    .innerJoin(
-      projects,
-      and(
-        eq(teams.project_id, projects.id),
-        eq(projects.project_type, HACKATHON_SUBMISSION),
-      ),
-    )
+    .innerJoin(submissions, submissionTeamJoin)
     .where(eq(teams.event_id, eventId))
     .orderBy(asc(teams.name), asc(teams.id));
-  return rows.map(({ id, tags, status, ...row }) => ({
+
+  return rows.map(({ tags, ...row }) => ({
     ...row,
-    id: id.toString(),
     tags: parseProjectTags(tags),
-    status: projectStatusSchema.parse(status),
   }));
 };
 
 export const participationProcedures = {
   myTeam: signedInProcedure.input(eventInput).query(async ({ ctx, input }) => {
     const member = await getMembership(db, input.eventId, ctx.clerkUserId);
+
     if (!member) return null;
+
     const team = await getTeam(db, input.eventId, member.team_id);
-    const roster = await listRoster(input.eventId, [team.id]);
+
+    const [roster, submitted] = await Promise.all([
+      listRoster(input.eventId, [team.id]),
+      hasSubmission(db, input.eventId, team.id),
+    ]);
+
     return {
       id: team.id,
       name: team.name,
-      projectId: team.project_id?.toString() ?? null,
+      hasSubmission: submitted,
       isCreator: team.creator_account_id === ctx.clerkUserId,
       members: roster.map(({ id, teamId: _teamId, ...profile }) => ({
         ...profile,
@@ -272,6 +259,7 @@ export const participationProcedures = {
     .query(async ({ ctx, input }) => {
       requireSubmissions(await getEvent(input.eventId));
       const filter = input.query.toLowerCase();
+
       const rows = await db
         .select({
           id: users.id,
@@ -297,6 +285,7 @@ export const participationProcedures = {
         )
         .orderBy(asc(users.username), asc(users.id))
         .limit(12);
+
       return rows.map(({ id, ...user }) => ({ ...user, id: String(id) }));
     }),
 
@@ -305,16 +294,22 @@ export const participationProcedures = {
     .mutation(({ ctx, input }) =>
       withEvent(input.eventId, async (tx, event) => {
         requireSubmissions(event);
+
         if (await getMembership(tx, event.id, ctx.clerkUserId))
           conflict("You already belong to a team.");
+
         const creator = await requireLocalProfile(tx, ctx.clerkUserId);
+
         await ensureTeamNameAvailable(tx, event.id, input.name);
+
         const invitees = await resolveInvitees(tx, event.id, input.memberIds);
+
         if (invitees.some(({ account_id }) => account_id === ctx.clerkUserId)) {
           conflict("You are already included as the team creator.");
         }
 
         const id = randomUUID();
+
         await tx.insert(teams).values({
           id,
           event_id: event.id,
@@ -323,6 +318,7 @@ export const participationProcedures = {
           creator_user_id: creator.id,
           creator_account_id: ctx.clerkUserId,
         });
+
         await tx.insert(members).values([
           {
             event_id: event.id,
@@ -336,6 +332,7 @@ export const participationProcedures = {
             team_id: id,
           })),
         ]);
+
         return { id };
       }),
     ),
@@ -345,13 +342,16 @@ export const participationProcedures = {
     .mutation(({ ctx, input }) =>
       withEvent(input.eventId, async (tx, event) => {
         requireSubmissions(event);
+
         const team = await requireTeammate(
           tx,
           event.id,
           input.teamId,
           ctx.clerkUserId,
         );
+
         await ensureTeamNameAvailable(tx, event.id, input.name, team.id);
+
         await tx
           .update(teams)
           .set({ name: input.name, name_key: nameKey(input.name) })
@@ -374,15 +374,19 @@ export const participationProcedures = {
           input.teamId,
           ctx.clerkUserId,
         );
+
         const invitees = await resolveInvitees(tx, event.id, input.memberIds);
+
         const roster = await tx
           .select({ id: members.user_id })
           .from(members)
           .where(
             and(eq(members.event_id, event.id), eq(members.team_id, team.id)),
           );
+
         if (roster.length + invitees.length > MAX_TEAM_SIZE)
           conflict("A team can have at most four members.");
+
         await tx.insert(members).values(
           invitees.map((member) => ({
             ...member,
@@ -390,7 +394,6 @@ export const participationProcedures = {
             team_id: team.id,
           })),
         );
-        await syncProjectRoster(tx, event.id, team.id);
       }),
     ),
 
@@ -399,20 +402,24 @@ export const participationProcedures = {
     .mutation(({ ctx, input }) =>
       withEvent(input.eventId, async (tx, event) => {
         requireSubmissions(event);
+
         const team = await requireTeammate(
           tx,
           event.id,
           input.teamId,
           ctx.clerkUserId,
         );
+
         if (team.creator_account_id !== ctx.clerkUserId) {
           throw new TRPCError({
             code: "FORBIDDEN",
             message: "Only the team creator can remove teammates.",
           });
         }
+
         if (team.creator_user_id === input.memberId)
           conflict("The team creator cannot be removed.");
+
         await tx
           .delete(members)
           .where(
@@ -422,7 +429,6 @@ export const participationProcedures = {
               eq(members.user_id, input.memberId),
             ),
           );
-        await syncProjectRoster(tx, event.id, team.id);
       }),
     ),
 
@@ -434,21 +440,16 @@ export const participationProcedures = {
     const [submission] = await db
       .select({ ...submissionFields, teamName: teams.name })
       .from(teams)
-      .innerJoin(
-        projects,
-        and(
-          eq(teams.project_id, projects.id),
-          eq(projects.project_type, HACKATHON_SUBMISSION),
-        ),
-      )
+      .innerJoin(submissions, submissionTeamJoin)
       .where(teamWhere(input.eventId, input.teamId));
+
     if (!submission) return notFound("Submission not found.");
+
     const roster = await listRoster(input.eventId, [input.teamId]);
+
     return {
       ...submission,
-      id: submission.id.toString(),
       tags: parseProjectTags(submission.tags),
-      status: projectStatusSchema.parse(submission.status),
       members: roster.map(({ id, teamId: _teamId, ...member }) => ({
         ...member,
         id: String(id),
@@ -459,22 +460,27 @@ export const participationProcedures = {
   saveSubmission: signedInProcedure
     .input(
       teamInput.extend({
-        projectId: projectIdInput.nullable(),
+        isEditing: z.boolean(),
         fields: hackathonSubmissionSchema,
       }),
     )
     .mutation(({ ctx, input }) =>
       withEvent(input.eventId, async (tx, event) => {
         requireSubmissions(event);
+
         const now = new Date();
+
         const team = await requireTeammate(
           tx,
           event.id,
           input.teamId,
           ctx.clerkUserId,
         );
-        if (team.project_id !== input.projectId)
+
+        const submitted = await hasSubmission(tx, event.id, team.id);
+        if (submitted !== input.isEditing)
           conflict("The submission changed. Refresh and try again.");
+
         const fields = {
           ...input.fields,
           include_readme:
@@ -485,36 +491,20 @@ export const participationProcedures = {
           ),
           updated_on: now,
         };
-        if (team.project_id === null) {
-          const [result] = await tx.insert(projects).values({
+
+        if (!submitted) {
+          await tx.insert(submissions).values({
             ...fields,
-            user_id: team.creator_user_id,
-            project_type: HACKATHON_SUBMISSION,
+            event_id: event.id,
+            team_id: team.id,
             created_on: now,
           });
-          // mysql2 can return insertId as a string with bigNumberStrings enabled.
-          const projectId = projectIdInput.safeParse(result.insertId);
-          if (!projectId.success)
-            throw new TRPCError({
-              code: "INTERNAL_SERVER_ERROR",
-              message: "Submission could not be saved.",
-            });
-          await tx
-            .update(teams)
-            .set({ project_id: projectId.data })
-            .where(teamWhere(event.id, team.id));
         } else {
           await tx
-            .update(projects)
+            .update(submissions)
             .set(fields)
-            .where(
-              and(
-                eq(projects.id, team.project_id),
-                eq(projects.project_type, HACKATHON_SUBMISSION),
-              ),
-            );
+            .where(submissionWhere(event.id, team.id));
         }
-        await syncProjectRoster(tx, event.id, team.id);
       }),
     ),
 
@@ -523,35 +513,26 @@ export const participationProcedures = {
     .query(async ({ ctx, input }) => {
       const event = await getEvent(input.eventId);
       requireSubmissions(event);
+
       const team = await requireTeammate(
         db,
         input.eventId,
         input.teamId,
         ctx.clerkUserId,
       );
-      const [project] =
-        team.project_id === null
-          ? []
-          : await db
-              .select(submissionFields)
-              .from(projects)
-              .where(
-                and(
-                  eq(projects.id, team.project_id),
-                  eq(projects.project_type, HACKATHON_SUBMISSION),
-                ),
-              );
-      if (team.project_id !== null && !project)
-        return notFound("Submission not found.");
+
+      const [entry] = await db
+        .select(submissionFields)
+        .from(submissions)
+        .where(submissionWhere(event.id, team.id));
+
       return {
         eventTitle: event.title,
         teamName: team.name,
-        project: project
+        submission: entry
           ? {
-              ...project,
-              id: project.id.toString(),
-              tags: parseProjectTags(project.tags).slice(1),
-              status: projectStatusSchema.parse(project.status),
+              ...entry,
+              tags: parseProjectTags(entry.tags).slice(1),
             }
           : undefined,
       };

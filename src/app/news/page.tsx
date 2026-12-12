@@ -21,13 +21,11 @@ export default async function News() {
 
   return (
     <div className="flex flex-col justify-center align-middle">
-      <section className="h-44 bg-accent">
-        <div className="responsiveContainer flex h-full flex-col items-center justify-between py-6 duo:py-8 sm:py-10">
-          <h1 className="break-words text-center font-din text-3xl font-bold">
-            News
-          </h1>
+      <section className="bg-accent">
+        <div className="responsiveContainer space-y-4 py-10 text-left">
+          <h1 className="break-words font-din text-3xl font-bold">News</h1>
 
-          <p className="max-w-3xl text-center text-lg sm:text-xl">
+          <p className="max-w-3xl text-lg sm:text-xl">
             Stay up to date with the latest news and events in the PVD Code &
             Coffee community!
           </p>

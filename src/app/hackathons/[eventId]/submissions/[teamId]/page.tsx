@@ -1,5 +1,6 @@
 import { auth } from "@clerk/nextjs/server";
 import { TRPCError } from "@trpc/server";
+import { ExternalLink, Github, Pencil } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -16,10 +17,7 @@ import {
   hackathonHref,
   hackathonMemberName,
 } from "~/utils/hackathonSubmission";
-import {
-  projectStatusBadgeClassName,
-  projectTagBadgeClassName,
-} from "~/utils/projectUtils";
+import { projectTagBadgeClassName } from "~/utils/projectUtils";
 
 const paramsSchema = z.object({
   eventId: z.string().uuid(),
@@ -68,12 +66,23 @@ export default async function SubmissionPage({
             href={`${hackathonHref(eventId)}?tab=submissions`}
             className="text-sm font-medium underline"
           >
-            {details.event.title} submissions
+            {details.event.title} Submissions
           </Link>
 
-          <h1 className="break-words font-din text-4xl font-bold">
-            {entry.name}
-          </h1>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <h1 className="break-words font-din text-4xl font-bold">
+              {entry.name}
+            </h1>
+
+            {canEdit && (
+              <Button asChild variant="outline">
+                <Link href={`${hackathonEntryHref(eventId, teamId)}/edit`}>
+                  <Pencil className="size-4" />
+                  Edit
+                </Link>
+              </Button>
+            )}
+          </div>
 
           <p>By {entry.teamName}</p>
 
@@ -87,41 +96,38 @@ export default async function SubmissionPage({
                 {tag}
               </Badge>
             ))}
-
-            <Badge className={projectStatusBadgeClassName(entry.status)}>
-              {entry.status}
-            </Badge>
           </div>
 
           <div className="flex flex-wrap gap-2">
             {entry.repo_url && (
-              <Button asChild>
-                <a
+              <Button variant="default" asChild>
+                <Link
                   href={entry.repo_url}
                   target="_blank"
                   rel="noopener noreferrer"
+                  className="flex items-center gap-2"
                 >
-                  Repository
-                </a>
+                  {isGithubRepoUrl(entry.repo_url) ? (
+                    <Github className="h-4 w-4" />
+                  ) : (
+                    // eslint-disable-next-line react/jsx-no-undef
+                    <ExternalLink className="h-4 w-4" />
+                  )}
+                  {isGithubRepoUrl(entry.repo_url) ? "GitHub" : "Repository"}
+                </Link>
               </Button>
             )}
 
             {entry.project_url && (
-              <Button asChild>
-                <a
+              <Button variant="default" asChild>
+                <Link
                   href={entry.project_url}
                   target="_blank"
                   rel="noopener noreferrer"
+                  className="flex items-center gap-2"
                 >
-                  Project link
-                </a>
-              </Button>
-            )}
-
-            {canEdit && (
-              <Button asChild variant="outline">
-                <Link href={`${hackathonEntryHref(eventId, teamId)}/edit`}>
-                  Edit submission
+                  <ExternalLink className="h-4 w-4" />
+                  Project Link
                 </Link>
               </Button>
             )}

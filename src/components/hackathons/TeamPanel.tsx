@@ -299,6 +299,7 @@ export const TeamPanel = ({
   open: boolean;
 }) => {
   const { isLoaded, isSignedIn, userId } = useAuth();
+
   const team = api.hackathons.myTeam.useQuery(
     { eventId },
     {
@@ -310,14 +311,17 @@ export const TeamPanel = ({
 
   if (!isLoaded || (isSignedIn && team.isPending))
     return <p>Loading your team…</p>;
+
   if (!isSignedIn) {
     if (!open) return null;
+
     return (
       <SignInButton mode="modal">
         <Button>Sign in to enter</Button>
       </SignInButton>
     );
   }
+
   if (team.error) return <p role="alert">{team.error.message}</p>;
   if (!open && !team.data) return null;
 
@@ -326,6 +330,7 @@ export const TeamPanel = ({
       <h2 className="font-din text-2xl font-semibold">
         {team.data ? `Your team: ${team.data.name}` : "Create a team"}
       </h2>
+
       {open ? (
         <TeamForm
           key={`${userId}:${team.data?.id ?? "new"}`}
@@ -335,16 +340,17 @@ export const TeamPanel = ({
       ) : (
         team.data && <Roster team={team.data} />
       )}
-      {team.data && (open || team.data.projectId !== null) && (
+
+      {team.data && (open || team.data.hasSubmission) && (
         <Button asChild variant="outline">
           <Link
             href={`${hackathonEntryHref(eventId, team.data.id)}${open ? "/edit" : ""}`}
           >
             {open
-              ? team.data.projectId === null
-                ? "Create submission"
-                : "Edit submission"
-              : "View submission"}
+              ? team.data.hasSubmission
+                ? "Edit Submission"
+                : "Create Submission"
+              : "View Submission"}
           </Link>
         </Button>
       )}

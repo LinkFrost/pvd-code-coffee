@@ -19,6 +19,7 @@ type HackathonCardProps = {
   title: string;
   eventAt: Date;
   location: string;
+  shortDescription: string | null;
   description: string;
   showEditAction?: boolean;
 };
@@ -28,6 +29,7 @@ export const HackathonCard = ({
   title,
   eventAt,
   location,
+  shortDescription,
   description,
   showEditAction = false,
 }: HackathonCardProps) => (
@@ -58,6 +60,7 @@ export const HackathonCard = ({
 
       <CardDescription className="flex items-start gap-2">
         <CalendarDays aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+
         <time dateTime={eventAt.toISOString()}>
           {formatHackathonDate(eventAt)} ET
         </time>
@@ -66,12 +69,13 @@ export const HackathonCard = ({
 
     <CardContent>
       <p className="break-words text-sm text-neutral-700 dark:text-neutral-300">
-        {plainTextFromMarkdown(description)}
+        {shortDescription ?? plainTextFromMarkdown(description)}
       </p>
     </CardContent>
 
     <CardFooter className="items-start gap-2 text-sm text-neutral-500 dark:text-neutral-400">
       <MapPin aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+
       <p className="min-w-0 whitespace-pre-line break-words">{location}</p>
     </CardFooter>
   </Card>

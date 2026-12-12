@@ -1,4 +1,5 @@
 import { auth } from "@clerk/nextjs/server";
+import { PencilIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { HackathonCard } from "~/components/hackathons/HackathonCard";
@@ -16,28 +17,33 @@ export default async function HackathonsPage() {
   return (
     <div>
       <header className="bg-accent">
-        <div className="responsiveContainer space-y-4 py-10 text-center">
-          <h1 className="break-words text-center font-din text-3xl font-bold">
-            Hackathons
-          </h1>
+        <div className="responsiveContainer space-y-4 py-10 text-left">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <h1 className="break-words font-din text-3xl font-bold">
+              Hackathons
+            </h1>
+
+            {sessionClaims?.metadata?.role === "admin" && (
+              <Button asChild variant="outline">
+                <Link href="/admin/hackathons">
+                  <PencilIcon className="size-4" />
+                  Manage Hackathons
+                </Link>
+              </Button>
+            )}
+          </div>
 
           <p>
             Find an event, build with a team, and see what the community
             creates.
           </p>
-
-          {sessionClaims?.metadata?.role === "admin" && (
-            <Button asChild variant="outline">
-              <Link href="/admin/hackathons">Manage Hackathons</Link>
-            </Button>
-          )}
         </div>
       </header>
 
       <section className="bg-gray-100">
         <div className="responsiveContainer py-10">
           {events.length ? (
-            <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <ul className="grid grid-cols-1 gap-4">
               {events.map((event) => (
                 <li key={event.id} className="min-w-0">
                   <HackathonCard
@@ -45,6 +51,7 @@ export default async function HackathonsPage() {
                     title={event.title}
                     eventAt={event.event_at}
                     location={event.location}
+                    shortDescription={event.short_description}
                     description={event.description}
                   />
                 </li>

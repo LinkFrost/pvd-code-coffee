@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { db } from "~/server/db";
 import {
   hackathon_events_table,
+  hackathon_submissions_table,
   hackathon_teams_table,
 } from "~/server/db/schema";
 import { getHackathonPhase } from "~/utils/hackathonSchedule";
@@ -23,13 +24,26 @@ export const teamWhere = (eventId: string, teamId: string) =>
     eq(hackathon_teams_table.id, teamId),
   );
 
+export const submissionWhere = (eventId: string, teamId: string) =>
+  and(
+    eq(hackathon_submissions_table.event_id, eventId),
+    eq(hackathon_submissions_table.team_id, teamId),
+  );
+
+export const submissionTeamJoin = and(
+  eq(hackathon_submissions_table.event_id, hackathon_teams_table.event_id),
+  eq(hackathon_submissions_table.team_id, hackathon_teams_table.id),
+);
+
 export const getEvent = async (eventId: string) => {
   const [event] = await db
     .select(eventFields)
     .from(hackathon_events_table)
     .where(eq(hackathon_events_table.id, eventId));
+
   if (!event)
     throw new TRPCError({ code: "NOT_FOUND", message: "Hackathon not found." });
+
   return event;
 };
 
@@ -46,15 +60,18 @@ export const withEvent = async <T>(
         mutation_version: sql`${mutationVersion} + 1`,
       })
       .where(eq(hackathon_events_table.id, eventId));
+
     const [event] = await tx
       .select(eventFields)
       .from(hackathon_events_table)
       .where(eq(hackathon_events_table.id, eventId));
+
     if (!event)
       throw new TRPCError({
         code: "NOT_FOUND",
         message: "Hackathon not found.",
       });
+
     return run(tx, event);
   });
 

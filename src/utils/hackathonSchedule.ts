@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const hackathonTimeZone = "America/New_York";
+export const hackathonShortDescriptionMaxLength = 160;
 export const hackathonPhases = ["submissions", "voting"] as const;
 export type HackathonPhase = (typeof hackathonPhases)[number];
 
@@ -15,16 +16,27 @@ export const hackathonScheduleSchema = z.object({
 export const hackathonEventSchema = hackathonScheduleSchema
   .extend({
     title: z.string().trim().min(1).max(160),
+    short_description: z
+      .string()
+      .trim()
+      .max(
+        hackathonShortDescriptionMaxLength,
+        "Use at most 160 characters for the short description.",
+      )
+      .transform((value) => value || null)
+      .nullish(),
     description: z.string().trim().min(1).max(16_000),
     location: z.string().trim().min(1).max(2_000),
   })
   .superRefine((value, ctx) => {
     const addIssue = (path: keyof typeof value, message: string) =>
       ctx.addIssue({ code: "custom", path: [path], message });
+
     for (const phase of hackathonPhases) {
       const start = value[`${phase}_scheduled_start_at`];
       const endField = `${phase}_scheduled_end_at` as const;
       const end = value[endField];
+
       if (start && end && start >= end) {
         addIssue(
           endField,
@@ -32,6 +44,7 @@ export const hackathonEventSchema = hackathonScheduleSchema
         );
       }
     }
+
     if (
       value.voting_scheduled_start_at &&
       value.submissions_scheduled_end_at &&
@@ -56,6 +69,7 @@ export const getHackathonPhase = (
 ) => {
   const started = event[`${phase}_actual_start_at`] !== null;
   const closed = event[`${phase}_actual_end_at`] !== null;
+
   return { started, closed, open: started && !closed };
 };
 
@@ -65,14 +79,19 @@ export const phaseTransitionError = (
   action: (typeof hackathonPhaseActions)[number],
 ) => {
   const status = getHackathonPhase(event, phase);
+
   if (status.closed) return `The ${phase} phase is already closed.`;
+
   if (phase === "voting" && !getHackathonPhase(event, "submissions").closed) {
     return "Close submissions before starting voting.";
   }
+
   if (action === "start" && status.started)
     return `The ${phase} phase is already open.`;
+
   if (action === "end" && !status.started)
     return `The ${phase} phase has not started yet.`;
+
   return null;
 };
 
@@ -93,11 +112,15 @@ export const formatHackathonInput = (date: Date) =>
 // ambiguous wall times instead of silently shifting deadlines on DST weekends.
 export const parseHackathonInput = (value: string) => {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null;
+
   const utc = Date.parse(`${value}:00Z`);
+
   if (!Number.isFinite(utc)) return null;
+
   const matches = [4, 5]
     .map((offset) => new Date(utc + offset * 3_600_000))
     .filter((date) => formatHackathonInput(date) === value);
+
   return matches.length === 1 ? matches[0]! : null;
 };
 

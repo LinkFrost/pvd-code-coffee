@@ -13,7 +13,7 @@ const state = vi.hoisted(() => ({
       teamId: "team",
       teamName: "Team Coffee",
       name: "Pour-over Timer",
-      description: "",
+      description: "**Times your brew.**",
       tags: ["Coffee Hacks"],
       placement: null as number | null,
       votes: 1,
@@ -66,6 +66,7 @@ const initialFor = (stage: Stage): RouterOutputs["hackathons"]["get"] => {
   const event = {
     id: "event",
     title: "Coffee Hacks",
+    short_description: null,
     event_at: date(9),
     description: "# Build together",
     location: "Providence",
@@ -151,6 +152,42 @@ describe("hackathon event tabs and ballot", () => {
     render("voting");
     expect(tab("Voting")?.getAttribute("aria-selected")).toBe("true");
   });
+
+  it("shows submission cards on both the Submissions and Winners tabs", () => {
+    state.entries[0]!.placement = 1;
+    const submissionHref = "/hackathons/event/submissions/team";
+
+    for (const section of ["submissions", "winners"]) {
+      history.replaceState(null, "", `?tab=${section}`);
+      render("results");
+      const link = container.querySelector(`li a[href="${submissionHref}"]`);
+      expect(link?.textContent).toBe("Pour-over Timer");
+      const card = link?.closest("li");
+      expect(card?.textContent).toContain("By Team Coffee");
+      expect(card?.textContent).toContain("Times your brew.");
+      expect(card?.textContent).toContain("Coffee Hacks");
+      expect(card?.textContent).toContain("1st place");
+    }
+
+    expect(container.querySelectorAll("li")).toHaveLength(1);
+  });
+
+  it.each([
+    [1, "1st place", "bg-amber-300"],
+    [2, "2nd place", "bg-slate-200"],
+    [3, "3rd place", "bg-orange-800"],
+  ] as const)(
+    "styles the placement badge for rank %i",
+    (rank, label, color) => {
+      state.entries[0]!.placement = rank;
+      history.replaceState(null, "", "?tab=winners");
+      render("results");
+      const badge = Array.from(container.querySelectorAll("li div")).find(
+        (element) => element.textContent === label,
+      );
+      expect(badge?.classList.contains(color)).toBe(true);
+    },
+  );
 
   it("shows a sign-in prompt and makes a signed-in teammate's own entry ineligible", () => {
     history.replaceState(null, "", "?tab=voting");

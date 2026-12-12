@@ -1,0 +1,37 @@
+flowchart TD
+    Create["Admin creates an event<br/>Title, location, Markdown, dates"]
+    Published["Event is public immediately<br/>Details shows the schedule in Eastern Time"]
+    Schedule["Admin can edit the published dates<br/>without opening or closing a phase"]
+    Waiting["Submissions not yet open<br/>Voting tab hidden"]
+    Submit["Submissions open<br/>Form teams; save one entry per team"]
+    Locked["Submissions closed<br/>Entries stay public; edits are locked"]
+    Vote["Voting tab appears<br/>One vote per account; no votes for your own team"]
+    Results["Voting tab shows public results<br/>Entries ordered by vote count"]
+    Award["Admin assigns, changes,<br/>or clears a placement"]
+    Winners["Winners tab shows placed teams<br/>If none are placed, the tab is hidden"]
+
+    Create -->|"hackathons.create"| Published --> Waiting
+    Published -.-> Schedule
+    Waiting -->|"Open submissions"| Submit
+    Submit -->|"Close submissions"| Locked
+    Locked -->|"Start voting"| Vote
+    Vote -->|"End voting"| Results
+    Results --> Award --> Winners
+
+    subgraph Refresh["What an open event page sees"]
+        Initial["Server renders current event and phase data"]
+        Poll["Browser polls phases every 10s and entries every 15s<br/>Signed-in team panel polls while submissions are open"]
+        PhaseUI["Refetched data updates badges,<br/>actions, tabs, and entries"]
+        Stop["When the browser sees voting close,<br/>phase and entry polling stop"]
+        AdminRefresh["Placement save refreshes results<br/>and entries in the admin's browser"]
+        Reload["Other viewers reload<br/>to see placement changes"]
+        Initial --> Poll --> PhaseUI
+        PhaseUI -->|"Voting not closed"| Poll
+        PhaseUI -->|"Voting closed"| Stop
+        Stop --> Reload
+    end
+
+    Published -.-> Initial
+    Award -.-> AdminRefresh
+    AdminRefresh -.-> Winners
+    Reload -.-> Winners

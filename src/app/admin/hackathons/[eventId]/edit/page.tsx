@@ -18,5 +18,6 @@ export default async function EditHackathonPage({
       if (error instanceof TRPCError && error.code === "NOT_FOUND") notFound();
       throw error;
     });
+
   return <HackathonEditor initial={event} />;
 }

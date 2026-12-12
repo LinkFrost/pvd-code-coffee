@@ -38,8 +38,12 @@ export default async function SubmissionEditorPage({
 
   return (
     <ProjectEditor
-      project={submission.project}
-      hackathon={{ eventId, teamId, title: submission.eventTitle }}
+      hackathon={{
+        eventId,
+        teamId,
+        title: submission.eventTitle,
+        submission: submission.submission,
+      }}
     />
   );
 }

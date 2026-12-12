@@ -26,7 +26,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   return {
     title: event.title,
-    description: plainTextFromMarkdown(event.description, 160),
+    description:
+      event.short_description ?? plainTextFromMarkdown(event.description, 160),
   };
 }
 

@@ -64,6 +64,20 @@
       "when": 1796844860190,
       "tag": "0008_manual_hackathon_phases",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "1",
+      "when": 1797047801967,
+      "tag": "0009_dedicated_hackathon_submissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "1",
+      "when": 1797049972914,
+      "tag": "0010_hackathon_short_description",
+      "breakpoints": true
     }
   ]
 }

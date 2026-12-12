@@ -55,7 +55,7 @@ export default async function ProjectDetails(props: {
   if (!projectResult.success) {
     return (
       <HydrateClient>
-        <div className="responsiveContainer flex min-h-[50vh] items-center justify-center py-16">
+        <div className="responsiveContainer flex min-h-[50vh] items-center justify-center py-12">
           <p className="font-din text-xl text-neutral-600">
             We couldn&apos;t load this project right now.
           </p>
@@ -79,9 +79,7 @@ export default async function ProjectDetails(props: {
   );
 
   const repoUrl = project.repo_url?.trim() ?? "";
-  const showReadme =
-    project.include_readme &&
-    isGithubRepoUrl(repoUrl);
+  const showReadme = project.include_readme && isGithubRepoUrl(repoUrl);
 
   const ProjectReadme = async ({ url }: { url: string }) => {
     const readme = await fetchProjectReadme(url);
@@ -99,13 +97,28 @@ export default async function ProjectDetails(props: {
     <HydrateClient>
       <div className="flex flex-col justify-center align-middle">
         <section className="bg-accent">
-          <div className="responsiveContainer flex flex-col gap-6 py-12 sm:py-16">
-            <div className="flex flex-col items-center justify-center gap-2">
-              <h1 className="break-words text-center font-din text-3xl font-bold md:text-4xl">
-                {project.name}
-              </h1>
+          <div className="responsiveContainer space-y-4 py-10 text-left">
+            <Link href="/projects" className="text-sm font-medium underline">
+              All Projects
+            </Link>
 
-              <p className="text-center text-lg sm:text-xl">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <h1 className="break-words font-din text-3xl font-bold md:text-4xl">
+                  {project.name}
+                </h1>
+
+                {canEdit && (
+                  <Button asChild variant="secondary">
+                    <Link href={`/projects/editor/${project.id}`}>
+                      <Pencil className="size-4" />
+                      Edit
+                    </Link>
+                  </Button>
+                )}
+              </div>
+
+              <p className="text-lg sm:text-xl">
                 By{" "}
                 <Link
                   href={`/profile/${encodeURIComponent(project.creator_username ?? "")}`}
@@ -116,7 +129,7 @@ export default async function ProjectDetails(props: {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Badge
                 className={cn(
                   "font-normal",
@@ -137,49 +150,38 @@ export default async function ProjectDetails(props: {
               ))}
             </div>
 
-            <div className="flex flex-col items-center gap-4">
-              <div className="flex flex-wrap items-center justify-center gap-4">
-                {project.project_url?.trim() && (
-                  <Button variant="default" asChild>
-                    <Link
-                      href={project.project_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-2"
-                    >
+            <div className="flex flex-wrap items-center gap-4">
+              {project.project_url?.trim() && (
+                <Button variant="default" asChild>
+                  <Link
+                    href={project.project_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-2"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    Project Link
+                  </Link>
+                </Button>
+              )}
+
+              {repoUrl && (
+                <Button variant="default" asChild>
+                  <Link
+                    href={repoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-2"
+                  >
+                    {isGithubRepoUrl(repoUrl) ? (
+                      <Github className="h-4 w-4" />
+                    ) : (
                       <ExternalLink className="h-4 w-4" />
-                      Project Link
-                    </Link>
-                  </Button>
-                )}
-
-                {repoUrl && (
-                  <Button variant="default" asChild>
-                    <Link
-                      href={repoUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-2"
-                    >
-                      {isGithubRepoUrl(repoUrl) ? (
-                        <Github className="h-4 w-4" />
-                      ) : (
-                        <ExternalLink className="h-4 w-4" />
-                      )}
-                      {isGithubRepoUrl(repoUrl) ? "GitHub" : "Repository"}
-                    </Link>
-                  </Button>
-                )}
-
-                {canEdit && (
-                  <Button asChild variant="secondary">
-                    <Link href={`/projects/editor/${project.id}`}>
-                      <Pencil className="size-4" />
-                      Edit
-                    </Link>
-                  </Button>
-                )}
-              </div>
+                    )}
+                    {isGithubRepoUrl(repoUrl) ? "GitHub" : "Repository"}
+                  </Link>
+                </Button>
+              )}
             </div>
           </div>
         </section>
